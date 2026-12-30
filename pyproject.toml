@@ -1,0 +1,8 @@
+[tool.pytest.ini_options]
+testpaths = [".", "bench", "core", "exec", "mem", "p2p", "sched"]
+
+[tool.ruff]
+line-length = 200
+
+[tool.ruff.lint]
+select = ["E9", "F"]

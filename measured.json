@@ -1,0 +1,255 @@
+{
+  "schema": "forge.measured/1",
+  "as_of": "2026-12-26",
+  "notes": "Engine and microbenchmark measurements on the machine of hw_profile.json. \"baseline\" is the hand-written engine Forge replaced. All clocks are factory (stock).",
+  "passes": [
+    {
+      "engine": "forge-real_pair",
+      "name": "glimmer-2c-fp16",
+      "model": "glimmer-1.5-30b",
+      "clock": "stock",
+      "ctx": 2048,
+      "source": "fp16 on the wire, 15 prompt passes, mean 28.709 ms, p50 28.690; 131 repeats: 29.312 ms",
+      "placement": {
+        "cards": [3, 6],
+        "heads": {"sliding": {"3": 16, "6": 16}, "global": {"3": 16, "6": 16}},
+        "ffn": {"ffn": {"3": 10752, "6": 9216}},
+        "head": {"3": 134144, "6": 67904},
+        "runtime": "queued",
+        "tapped": false
+      },
+      "rows_ms": [[16, 28.709]]
+    },
+    {
+      "engine": "baseline",
+      "name": "glimmer-2c-baseline",
+      "model": "glimmer-1.5-30b",
+      "clock": "stock",
+      "ctx": 2048,
+      "source": "the hand-written baseline engine on the same two cards",
+      "placement": {
+        "cards": [3, 6],
+        "heads": {"sliding": {"3": 16, "6": 16}, "global": {"3": 16, "6": 16}},
+        "ffn": {"ffn": {"3": 10752, "6": 9216}},
+        "head": {"3": 134144, "6": 67904},
+        "runtime": "queued",
+        "tapped": false
+      },
+      "rows_ms": [[16, 29.44]]
+    },
+    {
+      "engine": "baseline",
+      "name": "glimmer-2c-baseline-profiled",
+      "model": "glimmer-1.5-30b",
+      "clock": "stock",
+      "ctx": 2048,
+      "source": "the baseline engine with profiling on, gemv 450.38 us and chain 500.58 us a layer",
+      "placement": {
+        "cards": [3, 6],
+        "heads": {"sliding": {"3": 16, "6": 16}, "global": {"3": 16, "6": 16}},
+        "ffn": {"ffn": {"3": 10752, "6": 9216}},
+        "head": {"3": 134144, "6": 67904},
+        "runtime": "queued",
+        "tapped": false
+      },
+      "rows_ms": [[16, 30.89]]
+    },
+    {
+      "engine": "baseline",
+      "name": "glimmer-3c-baseline",
+      "model": "glimmer-1.5-30b",
+      "clock": "stock",
+      "ctx": 32768,
+      "source": "mean of two ABBA medians: 16 rows 27.20/26.97, 32 rows 41.76/41.94, 128 rows 131.93/134.19",
+      "placement": {
+        "cards": [3, 6, 12],
+        "heads": {"sliding": {"3": 16, "6": 16}, "global": {"3": 16, "6": 16}},
+        "ffn": {"ffn": {"3": 8192, "6": 7680, "12": 4096}},
+        "head": {"3": 92288, "6": 69440, "12": 40320},
+        "runtime": "queued",
+        "tapped": false
+      },
+      "rows_ms": [[16, 27.085], [32, 41.85], [128, 133.06]]
+    },
+    {
+      "engine": "baseline",
+      "name": "glimmer-3c-tk31",
+      "model": "glimmer-1.5-30b",
+      "clock": "stock",
+      "ctx": 32768,
+      "source": "mean of two ABBA medians: 16 rows 26.45/26.45, 32 rows 41.45/41.45, 128 rows 128.15/127.88",
+      "placement": {
+        "cards": [3, 6, 12],
+        "heads": {"sliding": {"3": 16, "6": 16}, "global": {"3": 16, "6": 16}},
+        "ffn": {"ffn": {"3": 8192, "6": 7680, "12": 4096}},
+        "head": {"3": 92288, "6": 69440, "12": 40320},
+        "runtime": "queued",
+        "tapped": false
+      },
+      "rows_ms": [[16, 26.45], [32, 41.45], [128, 128.015]]
+    },
+    {
+      "engine": "baseline",
+      "name": "glimmer-3c-64k",
+      "model": "glimmer-1.5-30b",
+      "clock": "stock",
+      "ctx": 32768,
+      "source": "64K read, 515 passes, 65436 rows, mean 136.55 ms, p50 136.94, 930.5 rows/s, 0 GPU/WHEA/reset events; mean context across the read is about 32768",
+      "placement": {
+        "cards": [3, 6, 12],
+        "heads": {"sliding": {"3": 16, "6": 16}, "global": {"3": 16, "6": 16}},
+        "ffn": {"ffn": {"3": 8192, "6": 7680, "12": 4096}},
+        "head": {"3": 92288, "6": 69440, "12": 40320},
+        "runtime": "queued",
+        "tapped": false
+      },
+      "rows_ms": [[128, 136.55]]
+    },
+    {
+      "engine": "strata",
+      "name": "qwen4-2c-verify",
+      "model": "qwen4-35b-a3b",
+      "clock": "stock",
+      "ctx": 2048,
+      "source": "median verify ms by text: list, average width 7.68, 9.885; code 4.42, 7.520; essay 3.53, 6.920; 4424 experts on the primary, 5816 on the peer",
+      "placement": {
+        "cards": [6, 3],
+        "experts": {"6": 4424, "3": 5816},
+        "head": {"6": 136576, "3": 111744},
+        "runtime": "resident",
+        "tapped": false
+      },
+      "rows_ms": [[4, 7.22], [8, 9.885]]
+    },
+    {
+      "engine": "strata-mistral",
+      "name": "mistral-2c-baseline",
+      "model": "mistral5-nano-95b",
+      "clock": "stock",
+      "ctx": 2048,
+      "source": "mean ms and cold experts at 1 to 4 rows: 11.76/65.72, 14.96/114.54, 18.97/171.25, 26.13/316.89; 7761 experts in RAM, 6575 on the cards",
+      "placement": {
+        "cards": [3, 6],
+        "heads": {"M-": {"3": 9, "6": 15}, "M": {"3": 9, "6": 15}, "ME": {"3": 9, "6": 15}},
+        "experts": {"3": 3168, "6": 3407},
+        "ram": [7761],
+        "ssd": 0,
+        "runtime": "resident",
+        "tapped": false
+      },
+      "cold_picks": [65.72, 114.54, 171.25, 316.89],
+      "rows_ms": [[1, 11.76], [2, 14.96], [3, 18.97], [4, 26.13]]
+    },
+    {
+      "engine": "strata-mistral",
+      "name": "mistral-2c-new-lane",
+      "model": "mistral5-nano-95b",
+      "clock": "stock",
+      "ctx": 2048,
+      "source": "mean ms and cold experts at 1 to 4 rows: 11.16/61.87, 13.74/116.09, 17.33/170.24, 22.94/307.00; 7645 experts in RAM, 6691 on the cards",
+      "placement": {
+        "cards": [3, 6],
+        "heads": {"M-": {"3": 9, "6": 15}, "M": {"3": 9, "6": 15}, "ME": {"3": 9, "6": 15}},
+        "experts": {"3": 3224, "6": 3467},
+        "ram": [7645],
+        "ssd": 0,
+        "runtime": "resident",
+        "tapped": true
+      },
+      "cold_picks": [61.87, 116.09, 170.24, 307.0],
+      "rows_ms": [[1, 11.16], [2, 13.74], [3, 17.33], [4, 22.94]]
+    }
+  ],
+  "benchmarks": {
+    "rx6600_rates": {
+      "simd32": 56,
+      "sclk_max_mhz": 2044,
+      "mclk_mhz": 875,
+      "dot4c_tmacs": 17.9,
+      "dot8_i4_tmacs": 35.8,
+      "fma_f32_tmacs": 4.5,
+      "pk_fmac_f16_tmacs": 9.0,
+      "raw_read_x4_gbs_896w": 221.9,
+      "raw_read_x1_gbs_896w": 224.0,
+      "glimmer_F_8192x6656_us": 137.6,
+      "glimmer_F_8192x6656_gbs": 205.1,
+      "glimmer_F_readonly_gbs": 212.0,
+      "glimmer_D_6656x4096_us": 79.1,
+      "glimmer_D_6656x4096_gbs": 178.5,
+      "glimmer_D_readonly_gbs": 208.8,
+      "glimmer_A_4352x6656_us": 78.4,
+      "glimmer_A_4352x6656_gbs": 191.9,
+      "glimmer_A_readonly_gbs": 208.5
+    },
+    "rx6600_soaks": {
+      "answers": {
+        "right": 15,
+        "of": 15,
+        "edge_c_max": 46,
+        "hot_c_max": 61,
+        "watts_max": 79,
+        "vram_mhz_max": 1754,
+        "events": 0
+      },
+      "read_64k": {
+        "prompt_rows": 65436,
+        "passes": 515,
+        "mean_ms": 136.55,
+        "p50_ms": 136.94,
+        "rows_per_s": 930.5,
+        "edge_c_max": 49,
+        "hot_c_max": 66,
+        "watts_max": 82,
+        "vram_mhz_max": 1742,
+        "events": 0
+      }
+    },
+    "peer_channel_duplex": {
+      "edges": ["3-6"],
+      "cpu_copy_gbs": [39.29, 35.78, 36.77],
+      "work_us": 30,
+      "tap_us": 6,
+      "sizes_kib": [4, 12, 24, 32, 48, 96, 192, 384, 1024],
+      "swap_us_pass1_median": [1.744, 2.973, 6.256, 8.336, 9.218, 20.614, 43.815, 89.619, 254.711],
+      "swap_us_pass2_median": [3.068, 4.230, 7.556, 9.644, 10.529, 21.931, 45.120, 90.933, 256.025],
+      "swap_us_pass3_median": [3.096, 4.258, 7.607, 9.695, 10.567, 21.966, 45.158, 90.975, 256.007],
+      "wrong": 0,
+      "stuck": 0,
+      "stream_relay_ok": true,
+      "recovery_ok": true
+    },
+    "forge_slices": {
+      "glimmer": {
+        "forge_chain_us": 443.4,
+        "hand_slice_us": 441.3,
+        "baseline_gemv_us": 450.0,
+        "baseline_chain_us": 500.5
+      },
+      "qwen4": {
+        "forge_slice_us": 175.0,
+        "forge_one_sub_us": 166.85,
+        "hand_slice_us": 177.4,
+        "baseline_chain_us": 183.2
+      }
+    },
+    "matrices": {
+      "A_hub_gbs": 300.9,
+      "O_hub_gbs": 318.3,
+      "F_hub_gbs": 350.4,
+      "D_hub_gbs": 343.6,
+      "F_twin_gbs": 342.8,
+      "D_twin_gbs": 347.6,
+      "readonly_gbs_range": [335.9, 360.7]
+    },
+    "qwen_p2p_prefill": {
+      "read16k_old_ms": [8386, 8207],
+      "read16k_new_ms": [7591, 7623],
+      "app1393_old_ms": [1465, 1495],
+      "app1393_new_ms": [1053, 1061]
+    },
+    "real_pair_stamped": {
+      "hub_ms": {"open": 0.028, "A": 2.896, "heads": 0.143, "attend": 1.044, "join": 1.885, "O": 2.275, "resid": 0.447, "F": 11.435, "swiglu": 0.424, "D": 5.715, "take D": 1.593, "head": 1.338, "logits": 0.458},
+      "twin_ms": {"get XA": 3.278, "A": 2.441, "heads": 0.124, "attend": 1.880, "get XF": 4.135, "F": 9.477, "swiglu": 1.328, "D": 4.759, "give D": 1.956, "head": 0.648, "logits": 0.636}
+    }
+  }
+}

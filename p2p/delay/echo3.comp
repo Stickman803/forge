@@ -1,0 +1,17 @@
+#version 450
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_KHR_shader_subgroup_basic : require
+#pragma use_vulkan_memory_model
+layout(local_size_x=64) in;
+layout(binding=0,std430) buffer A{uint v[];} a;
+layout(binding=1,std430) buffer B{uint v[];} b;
+layout(binding=2,std430) buffer C{uvec4 v[];} c;
+layout(push_constant) uniform P{uint n;uint cap;uint mode;uint mask;} p;
+void main(){
+  if(gl_WorkGroupID.x==0){ if(gl_LocalInvocationIndex!=0) return; uint sp=0; bool ok=true; const uint gap=p.mode>>8;
+    for(uint i=1;i<=p.n&&ok;i++){ while(atomicLoad(a.v[0],gl_ScopeQueueFamily,gl_StorageSemanticsBuffer,gl_SemanticsAcquire|gl_SemanticsMakeVisible)<i){ if(++sp>p.cap){ ok=false; break; } for(uint z=0;z<gap;z++) if(subgroupElect()&&z==0xffffffffu) sp++; } if(ok) atomicStore(b.v[0],i,gl_ScopeQueueFamily,gl_StorageSemanticsBuffer,gl_SemanticsRelease|gl_SemanticsMakeAvailable); }
+    atomicStore(a.v[8192],1u,gl_ScopeQueueFamily,gl_StorageSemanticsBuffer,gl_SemanticsRelease|gl_SemanticsMakeAvailable); }
+  else { uint s=gl_GlobalInvocationID.x,at=gl_GlobalInvocationID.x*4099u; uvec4 q=uvec4(0);
+    for(uint k=0;k<40000000u;k++){ if((k&31u)==0u&&atomicLoad(a.v[8192],gl_ScopeQueueFamily,gl_StorageSemanticsBuffer,gl_SemanticsAcquire|gl_SemanticsMakeVisible)!=0u) break;
+      if((p.mode&255u)==1u){ for(uint j=0;j<4u;j++){ q^=c.v[at&p.mask]; at+=16381u*64u+gl_LocalInvocationIndex%2u; } } else { for(uint j=0;j<64u;j++) s=s*1664525u+1013904223u+(s>>7); } }
+    if(s+q.x+q.y+q.z+q.w==12345u) b.v[2048]=s; } }

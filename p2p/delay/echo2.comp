@@ -1,0 +1,13 @@
+#version 450
+#extension GL_KHR_memory_scope_semantics : require
+#pragma use_vulkan_memory_model
+layout(local_size_x=32) in;
+layout(binding=0,std430) buffer A{uint v[];} a;
+layout(binding=1,std430) buffer B{uint v[];} b;
+layout(push_constant) uniform P{uint n;uint cap;uint busy;} p;
+uint ld(uint i){ return atomicLoad(b.v[i],gl_ScopeQueueFamily,gl_StorageSemanticsBuffer,gl_SemanticsAcquire|gl_SemanticsMakeVisible); }
+void main(){
+  if(gl_WorkGroupID.x==0){ if(gl_LocalInvocationIndex!=0) return; uint sp=0; bool ok=true;
+    for(uint i=1;i<=p.n&&ok;i++){ while(atomicLoad(a.v[0],gl_ScopeQueueFamily,gl_StorageSemanticsBuffer,gl_SemanticsAcquire|gl_SemanticsMakeVisible)<i){ if(++sp>p.cap){ ok=false; break; } } if(ok) atomicStore(b.v[0],i,gl_ScopeQueueFamily,gl_StorageSemanticsBuffer,gl_SemanticsRelease|gl_SemanticsMakeAvailable); }
+    atomicStore(b.v[1024],1u,gl_ScopeQueueFamily,gl_StorageSemanticsBuffer,gl_SemanticsRelease|gl_SemanticsMakeAvailable); }
+  else { uint s=0; for(uint k=0;k<400000u;k++){ if(ld(1024)!=0) break; s+=ld(4096+gl_LocalInvocationIndex*16); } if(s==12345u) b.v[2048]=s; } }

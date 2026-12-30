@@ -1,0 +1,430 @@
+{
+  "schema": "forge.hw/1",
+  "machine": "i7-14700K, 64 GB DDR4-3200, RX 6700 XT (bus 3) + RX 6700 XT (bus 6) + RX 6600 (bus 12), Windows 11",
+  "as_of": "2026-12-26",
+  "units": "GB/s = 1e9 bytes a second, tmacs = 1e12 multiply-adds a second, us = microseconds, mib = 2^20 bytes; tables are [key, value] rows in rising key order",
+  "clock": {
+    "now": "tuned",
+    "why": "A/B of 2150 MHz fast timing on both 6700 XTs with the RX 6600 kept at stock 1750 MHz: 0 system or WHEA events, Qwen4 +4.39% (all outputs match), Glimmer +4.29% (all outputs match), Mistral -3.39% (two of three outputs differ)",
+    "vram_2150_ab": {
+      "cards_mhz": {"3": 2150, "6": 2150, "12": 1750},
+      "timing": {"3": "fast", "6": "fast", "12": "default"},
+      "events": 0,
+      "qwen4_weighted_tok_s": [402.25, 419.92],
+      "qwen4_weighted_delta_pct": 4.39,
+      "qwen4_parity": true,
+      "glimmer_weighted_tok_s": [158.42, 165.22],
+      "glimmer_weighted_delta_pct": 4.29,
+      "glimmer_parity": true,
+      "mistral_weighted_tok_s": [104.08, 100.55],
+      "mistral_weighted_delta_pct": -3.39,
+      "mistral_parity": false,
+      "mistral_parity_detail": "q1 md5 OK (a221a421), q2/q0 md5 DIFF"
+    }
+  },
+  "cards": {
+    "3": {
+      "role": "hub",
+      "in_use": true,
+      "name": "RX 6700 XT",
+      "maker": "PowerColor Fighter",
+      "chip": "gfx1031",
+      "hip_name": "AMD Radeon RX 6700 XT",
+      "display": true,
+      "cu": 40,
+      "wgp": 20,
+      "simd32": 80,
+      "waves_per_simd": 16,
+      "wave_slots": 1280,
+      "max_groups_of_8_waves_at_256_vgpr": 40,
+      "vram_mib": 12242,
+      "wddm_budget_mib": 11474,
+      "desktop_mib": 1439,
+      "usable_mib": 10035,
+      "mem_mhz": {"stock": 2000, "tuned": 2150},
+      "live_mem_mhz": 2150,
+      "live_timing": "fast",
+      "spec_gbs": {"stock": 384, "tuned": 412.8},
+      "stream_gbs": {"stock": 355, "tuned": 409},
+      "stream_range_gbs": {"stock": [346, 364], "tuned": [408, 410]},
+      "gemv_int4_gbs": {"stock": [301, 351], "readonly_stock": [336, 360], "tuned": [365, 390]},
+      "infinity_cache": {"mib": 96, "warm_gbs": 1331, "survives_mib": 48},
+      "int8_tmacs": {
+        "peak": 26.4,
+        "rows": [[16, 15], [32, 13.8], [64, 17.28]]
+      },
+      "float_tmacs": 5,
+      "attention_tmacs": 9.4,
+      "link": {"path": "CPU slot, PCIe 4.0 x16", "gbs": 26.5, "range_gbs": [26, 27]},
+      "src": "budget from a kernel query (11,474 of 12,242 MiB); 9.8 GiB free of spills after the desktop's 0.9-1.7 GB; int8 rows: 15.0 at 16 rows, 13.8 at 32, 17.28 at 128"
+    },
+    "6": {
+      "role": "twin",
+      "in_use": true,
+      "name": "RX 6700 XT",
+      "maker": "MSI MECH 2X",
+      "chip": "gfx1031",
+      "hip_name": "AMD Radeon RX 6700 XT",
+      "display": false,
+      "cu": 40,
+      "wgp": 20,
+      "simd32": 80,
+      "waves_per_simd": 16,
+      "wave_slots": 1280,
+      "max_groups_of_8_waves_at_256_vgpr": 40,
+      "vram_mib": 12242,
+      "wddm_budget_mib": 11474,
+      "desktop_mib": 0,
+      "usable_mib": 11468,
+      "mem_mhz": {"stock": 2000, "tuned": 2150},
+      "live_mem_mhz": 2150,
+      "live_timing": "fast",
+      "spec_gbs": {"stock": 384, "tuned": 412.8},
+      "stream_gbs": {"stock": 355, "tuned": 409},
+      "stream_range_gbs": {"stock": [346, 364], "tuned": [406, 415]},
+      "gemv_int4_gbs": {"stock": [343, 348], "readonly_stock": [344, 361], "tuned": [366, 397]},
+      "infinity_cache": {"mib": 96, "warm_gbs": 1331, "survives_mib": 48},
+      "int8_tmacs": {
+        "peak": 26.4,
+        "rows": [[16, 15], [32, 13.8], [64, 17.28]]
+      },
+      "float_tmacs": 5,
+      "attention_tmacs": 9.4,
+      "link": {"path": "CPU M.2 riser, PCIe 4.0 x4", "gbs": 6.8, "range_gbs": [6.5, 7.1]},
+      "src": "as bus 3; 11.2 GiB free of spills (no screen on it); the 415 GB/s top reading is above what the pins give and had some cache in it"
+    },
+    "12": {
+      "role": "small",
+      "in_use": true,
+      "name": "RX 6600",
+      "maker": "ASRock",
+      "chip": "gfx1032",
+      "hip_name": "AMD Radeon RX 6600",
+      "display": false,
+      "cu": 28,
+      "wgp": 14,
+      "simd32": 56,
+      "waves_per_simd": 16,
+      "wave_slots": 896,
+      "max_groups_of_8_waves_at_256_vgpr": 28,
+      "vram_mib": 8146,
+      "wddm_budget_mib": 7378,
+      "desktop_mib": 0,
+      "usable_mib": 7372,
+      "mem_mhz": {"stock": 1750, "tuned": 1900},
+      "clock_override": "stock",
+      "live_mem_mhz": 1750,
+      "live_timing": "default",
+      "rx6600_coop_wg_max": 28,
+      "spec_gbs": {"stock": 224, "tuned": 243.2},
+      "stream_gbs": {"stock": 210, "tuned": 240},
+      "raw_stream_gbs": {"stock": 222.0},
+      "stream_range_gbs": {"stock": [207, 222], "tuned": [239, 241]},
+      "gemv_int4_gbs": {"stock": [178.5, 205.1], "readonly_stock": [208.5, 212.0], "tuned": [215, 228]},
+      "infinity_cache": {"mib": 32, "warm_gbs": 670, "survives_mib": 16},
+      "int8_tmacs": {
+        "peak": 17.9,
+        "rows": [[16, 10.2], [32, 9.3], [64, 11.7]]
+      },
+      "float_tmacs": 3.4,
+      "attention_tmacs": 6.3,
+      "link": {"path": "chipset slot, PCIe 3.0 x4, shares the chipset link with the C: drive", "gbs": 3.4, "range_gbs": [3.3, 3.5]},
+      "cleared": {
+        "at": "2026-12-26 04:47",
+        "right": 15,
+        "of": 15,
+        "what": "Glimmer reference answers, bit-exact, two engine starts, 170.8 s, no GPU, WHEA or reset event; then a 64K three-card read at 930.5 rows/s with 0 events; then raw bandwidth and ALU rates",
+        "mem_mhz": 1750,
+        "edge_c_max": 46,
+        "hot_c_max": 61,
+        "watts_max": 79,
+        "soak_64k": {
+          "rows_per_s": 930.5,
+          "mean_ms": 136.55,
+          "p50_ms": 136.94,
+          "passes": 515,
+          "rows": 65436,
+          "edge_c_max": 49,
+          "hot_c_max": 66,
+          "watts_max": 82,
+          "vram_mhz_max": 1742,
+          "events": 0
+        },
+        "rates": {
+          "raw_read_x4_gbs": 221.9,
+          "raw_read_x1_gbs": 224.0,
+          "glimmer_F_gbs": 205.1,
+          "glimmer_F_readonly_gbs": 212.0,
+          "glimmer_D_gbs": 178.5,
+          "glimmer_D_readonly_gbs": 208.8,
+          "glimmer_A_gbs": 191.9,
+          "glimmer_A_readonly_gbs": 208.5,
+          "dot4c_tmacs": 17.9,
+          "dot8_i4_tmacs": 35.8,
+          "fma_f32_tmacs": 4.5,
+          "pk_fmac_f16_tmacs": 9.0
+        }
+      },
+      "status": "in use at factory clocks: 15 of 15 answers bit-exact, a 64K three-card read at 930.5 rows/s with 0 events, raw stream 222 GB/s, dot4c 17.9 TMAC/s",
+      "src": "raw stream (222.0 GB/s), real Glimmer matrix reads (208.5-212.0 GB/s, matching stream_gbs 210) and dot4c peak (17.9 TMAC/s) are measured; the int8 row, float and attention rates are the 6700 XT's scaled by CU count and clock (estimate)"
+    }
+  },
+  "kernel": {
+    "lanes_per_wave": 32,
+    "vgprs_per_simd": 1024,
+    "waves_by_vgprs": [[64, 16], [96, 10], [128, 8], [144, 7], [160, 6], [192, 5], [256, 4]],
+    "gemv": {
+      "block_rows": 32,
+      "group_cols": 256,
+      "ffn_unit_rows": 256,
+      "vgprs": {
+        "16": {"1": 51, "2": 88},
+        "32": {"1": 84, "2": 153}
+      },
+      "two_block_cost": 1.034,
+      "saturating_waves_per_simd": 4,
+      "stream_share": [[1, 0.95], [8, 0.95], [16, 0.93]],
+      "widest_streaming_rows": 32,
+      "resident_vgprs": 96,
+      "src": "146 and 151 us for one and two blocks a wave; saturation: 208 waves on 80 SIMDs ran 1.45x slow (17 or 31 groups as one part, +1.7 ms a pass), 320 waves run at full speed in the Qwen4 program; resident budget: core/codegen.py",
+      "share_src": "1 to 8 rows: 93 to 98% of the stream on every shape of Mistral's lane-per-row product; 16 rows: gate and up of 8,192 rows in 146 us = 94%, down in 76 us = 90%"
+    },
+    "gap_us": 1.4,
+    "gap_range_us": [0.6, 2.4],
+    "phase_us": {"resident": 4.7, "queued": 7},
+    "read_ahead": 0.25,
+    "router": {"row_us": 2, "wide_row_us": 0.36, "tail_shape": 0.7},
+    "recurrence": {"state_elements": 524288, "state_us": 8.5, "row_us": 3, "wide_row_us": 1.45},
+    "launch_to_first_store_us": 31,
+    "sync_return_us": 19,
+    "separate_submission_us": [60, 165],
+    "src": "resident phase: 8 phases in 36.2 us; queued adds the 1.5-3.5 us a kernel that residency saves; recurrence: 19.1 / 24.3 / 37.2 us at 2 / 4 / 8 rows",
+    "wide_moe_chunk_us": 160000,
+    "wide_moe_chunk_src": "a tail chunk of 6 tokens takes about 160 ms in the Qwen4 reading path; chunk 4,096 is 7 to 8% slower than 8,192",
+    "fork_us": {"resident": 13, "queued": 7},
+    "fork_src": "resident: what a mixer split over both big cards cost beyond the hop law at 3, 4, 6 and 8 rows (saved 7.3, 7.3, 4.0 and 0 us a layer where bytes and hops alone say 21.6, 20.1, 17.3 and 14.7); queued: one more kernel",
+    "whole_layer_pipeline": {
+      "cards": [3, 6],
+      "layers": [27, 25],
+      "stages_alone_gain": {"8192": 0.191, "32768": 0.185},
+      "in_engine_tok_s": {"pipeline": 737.6, "live": 834.4},
+      "proven_in_engine": false,
+      "aliasing": "while stages read, the reading copies of 6 of stage 0's layers lie over the hub's own last 6 layers, idle then: 659 MB, 50.3 ms in and 42.6 ms back; a stage's keys and values of the other head use its idle arrays",
+      "src": "measured as two stages alone; inside the engine it was slower than the split because the hub ran 0.33 GB over. A 27/25 cut with the overlay loaded, then timed out before any speed or logits"
+    },
+    "compute_by_clock": {"tuned": 1, "stock": 0.92},
+    "rx6600_coop_wg_max": 28,
+    "rx6600_coop_wg_max_src": "gfx1032: 28 CUs / 14 WGPs / 56 SIMDs, 222 GB/s raw x4 read at 224-896 waves, 32 MiB Infinity Cache cliff; kRx6600MaxCoopWgs = 28 in exec/hip_glimmer_unified_3card.cuh",
+    "compute_src": "int8, float and attention rates were taken at the tuned clocks; a compute-bound 32K Qwen4 read ran 2,367 tok/s at factory clocks against 2,587 tuned"
+  },
+  "links": {
+    "ram": {
+      "latency_us": {
+        "3-6": {"tapped": 2, "untapped": 6.6},
+        "3-12": {"tapped": 3.5, "untapped": 7.3},
+        "6-12": {"tapped": 3.5, "untapped": 7.3}
+      },
+      "tap": {
+        "what": "one uncached 4-byte write to pinned RAM ahead of the hand-off, round number inside the data, no separate flag",
+        "lead_us": [4, 10],
+        "doze_after_us": {"3": [8, 12], "6": [8, 12], "12": [5, 5]},
+        "deep_doze_us": [13, 33]
+      },
+      "swap_us": {
+        "3-6": {
+          "untapped": [[4096, 7.35], [12288, 9.15], [98304, 34]],
+          "tapped": [[4096, 3.2], [12288, 4.3], [98304, 24]],
+          "tapped": [[4096, 2.95], [12288, 4.4], [24576, 7.3], [49152, 13.0], [98304, 23.9], [196608, 46.8], [393216, 92.0], [1048576, 265.0]],
+          "tapped_ddr4_37gbs_1mb_us": [754, 942]
+        },
+        "3-12": {
+          "untapped": [[4096, 11.65], [12288, 14.3]],
+          "tapped": [[4096, 5.9], [12288, 8.9]]
+        }
+      },
+      "engine_round_trip_us": {"bytes": 12288, "3-6": 17.7, "3-12": 22.7},
+      "src": "swaps: p2p/delay/lay.cpp and lay2.cpp; latency = what is left after bytes / link of both cards; 6-12 was never measured and takes 3-12's"
+    },
+    "p2p": {
+      "edges": ["3-6"],
+      "direction": "write only",
+      "enabled": true,
+      "tapped_latency_us": 1.6,
+      "gbs_unidir": 6.8,
+      "gbs_bidir_total": 8.27,
+      "gbs_bidir_total_peer_channel": 8.23,
+      "tap_lead_us": 6,
+      "ddr4_immune": true,
+      "needs": "CrossFire/LDA and the P2P HIP runtime. Probe both directions. Only stores may target the peer BAR.",
+      "bar_mapping_note": "HIP on Windows maps peer memory for a kernel only after a kernel takes that pointer directly as a parameter (not inside a struct)",
+      "peer_channel": {
+        "protocol": "PeerChannel (core/transport.cuh): sealed 16-byte cells up to 32 KiB, flagged bulk above",
+        "tagged_max_kib": 32,
+        "cpu_copy_gbs": [39.29, 35.78, 36.77],
+        "work_us": 30,
+        "tap_us": 6,
+        "swap_us_tapped": [
+          [4096, 3.068],
+          [12288, 4.230],
+          [24576, 7.556],
+          [32768, 9.644],
+          [49152, 10.529],
+          [98304, 21.931],
+          [196608, 45.120],
+          [393216, 90.933],
+          [1048576, 256.007]
+        ],
+        "swap_us_pass1_median": [
+          [4096, 1.744],
+          [12288, 2.973],
+          [24576, 6.256],
+          [32768, 8.336],
+          [49152, 9.218],
+          [98304, 20.614],
+          [196608, 43.815],
+          [393216, 89.619],
+          [1048576, 254.711]
+        ],
+        "swap_us_1mb_range": [254.711, 256.025],
+        "wrong": 0,
+        "stuck": 0,
+        "stream_relay_ok": true,
+        "recovery_ok": true,
+        "src": "(3 passes under 8-thread DDR4 load 35.78-39.29 GB/s)"
+      },
+      "swap_us_tapped": [[4096, 2.94], [12288, 3.44], [24576, 5.78], [49152, 10.54], [98304, 21.10], [196608, 45.19], [393216, 91.09], [1048576, 253.38]],
+      "under_ram_load": [
+        {"ddr4_gbs": 0, "swap_us": [2.93, 3.33, 5.81, 10.55, 21.28, 45.19, 91.07, 253.80]},
+        {"ddr4_gbs": 37.4, "swap_us": [2.88, 3.35, 5.76, 10.51, 21.25, 45.15, 91.03, 253.70]},
+        {"ddr4_gbs": 0, "swap_us": [2.93, 3.28, 5.68, 10.54, 21.28, 45.19, 91.07, 253.80]},
+        {"ddr4_gbs": 37.6, "swap_us": [3.11, 4.49, 6.36, 10.69, 21.26, 45.23, 91.05, 253.74]}
+      ],
+      "src": "30 us of work before each swap. Duplex wire bytes each way, 4 KiB send then read, others concurrent. Tagged 12/24/96 KiB carry 75% payload. Zero wrong or stuck. Latency is the one-way planner estimate."
+    }
+  },
+  "cpu": {
+    "name": "i7-14700K",
+    "p_cores": 8,
+    "e_cores": 12,
+    "threads": 28,
+    "p_threads": [0, 15],
+    "e_threads": [16, 27],
+    "board": "ASUS PRIME B660-PLUS D4",
+    "vnni_tmacs": 2.8,
+    "lane_tmacs": 0.6,
+    "lane_gbs": 29,
+    "lane_range_gbs": [28, 30],
+    "cold_layer_us": 12,
+    "igpu": "UHD 770, drives the side monitors",
+    "igpu_verdict": {
+      "decode": "dead",
+      "why": "it shares the DDR4 controller: beside 20 processor threads it takes a third of their bandwidth and adds none, and one launch (about 45 us) costs as much as an expert",
+      "cpu_alone_gbs": 38.5,
+      "together_gbs": 37.8,
+      "split_gbs": [25.8, 12.2],
+      "prefill": "same bits, about 16% off the processor lane beside the q2 kernel; advised against while three cards are the setup to beat",
+      "src": "measured 2026-12-25"
+    },
+    "src": "one cold expert of 1.85 MB costs 48 us and a layer with any costs 12 us more; 2.8 is computed, 0.6 is what the Mistral lane reached",
+    "cold_expert_gbs": 38.5,
+    "free_p_cores": 2
+  },
+  "ram": {
+    "installed_mib": 65536,
+    "reserve_mib": 12288,
+    "free_at_start_mib": 51200,
+    "gbs": 42,
+    "range_gbs": [41, 43],
+    "pinned_limit_mib_by_visible_cards": {"1": 32000, "2": 16640, "3": 11059},
+    "large_pages": {
+      "se_lock_memory_privilege": true,
+      "page_kib": 2048,
+      "api": "MEM_LARGE_PAGES",
+      "src": "privilege enabled and 2048 KiB MEM_LARGE_PAGES works; error 1450 was contiguous page exhaustion under heavy load, not a missing privilege"
+    },
+    "src": "large stores are held with VirtualLock because pinning is charged once for each visible card"
+  },
+  "ssd": {
+    "C": {"gbs": 2.5, "range_gbs": [2, 3.2], "what": "Samsung 980 1TB NVMe (chipset DMI shared with bus 12)"},
+    "A": {"gbs": 0.8, "physical_sata_gbs": 0.55, "what": "Samsung 860 EVO 1TB SATA (0.55 GB/s physical SATA III ceiling; legacy 0.8 kept for compat)"},
+    "B": {"gbs": 0.5, "what": "APPLE SSD SM0512F 512GB SATA"},
+    "striped_C_A": {"gbs": 3.05, "drives": ["C", "A"], "what": "C: Samsung 980 NVMe (2.5 GB/s) + A: Samsung 860 EVO SATA (0.55 GB/s)"},
+    "src": "Get-PhysicalDisk and Get-Partition, 2026-12-26"
+  },
+  "tiers": {
+    "tier2": {
+      "cpu_zero_skip_avx_vnni": {
+        "enabled": true,
+        "isa": "AVX-VNNI (vpdpbusd)",
+        "p_cores": 8,
+        "e_cores": 12,
+        "free_p_cores": 2,
+        "stream_gbs": 38.5,
+        "lane_gbs": 29.0,
+        "vnni_peak_tmacs": 2.8,
+        "effective_lane_tmacs": 0.6,
+        "zero_skip_gain_default": 1.0,
+        "zero_skip_gain_sparse": 1.65,
+        "barrier": {
+          "impl": "HeteroSpinPool",
+          "us_per_bar": 0.373,
+          "speedup_vs_mutex_cv": 60.6,
+          "src": "measured on this machine"
+        },
+        "note": "zero-skip skips zero-gated expert rows/blocks prior to vpdpbusd; conservative 1.0x default unless sparsity trace is measured"
+      },
+      "h2d_priority_stream": {
+        "enabled": true,
+        "api": "hipStreamCreateWithPriority",
+        "priority": "high",
+        "overlap_compute_factor": 0.85,
+        "per_card_effective_gbs": {"3": 24.0, "6": 6.2, "12": 3.1},
+        "host_ddr4_ceiling_gbs": 38.5,
+        "layer_ahead_stages": 2,
+        "note": "high-priority async H2D copy stream overlaps dense layer-ahead weights and MoE cold-expert staging; aggregate capped by DDR4-3200 ceiling"
+      },
+      "wire12b": {
+        "bytes_per_elem": 1.5,
+        "fp16_bytes_per_elem": 2.0,
+        "int8_bytes_per_elem": 1.03,
+        "threshold_link_gbs": 7.0,
+        "min_rows": 4,
+        "pack_overhead_us": 2.5
+      },
+      "keep_l0_default": true,
+      "drafter_min_vram_gb": 1.5
+    },
+    "tier3": {
+      "nvme_iocp": {
+        "enabled": true,
+        "api": "FILE_FLAG_NO_BUFFERING + IOCP overlapped multi-reader",
+        "readers": 6,
+        "primary_drive": "C",
+        "gbs_c": 2.5,
+        "gbs_c_range": [2.0, 3.2],
+        "queue_depth": 16,
+        "sector_align_bytes": 4096,
+        "dmi_shared_with_bus12": true
+      },
+      "striped_array": {
+        "policy": "c_urgent_a_weighted_overflow",
+        "urgent_drive": "C",
+        "overflow_drive": "A",
+        "drives": ["C", "A"],
+        "c_nvme_gbs": 2.5,
+        "a_sata_physical_gbs": 0.55,
+        "a_sata_legacy_gbs": 0.8,
+        "equal_50_50_physical_gbs": 1.1,
+        "equal_50_50_legacy_gbs": 1.6,
+        "weighted_ratio_c_a": [0.82, 0.18],
+        "combined_gbs": 3.05,
+        "weighted_legacy_gbs": 3.3,
+        "straggler_tail_penalty": true,
+        "future_dual_nvme_gbs": 5.0,
+        "mmap_embed_engram": true,
+        "bitplane_2_2": true,
+        "note": "Do NOT 50/50 stripe C: (Samsung 980 NVMe, 2.5-3.2 GB/s) with A: (Samsung 860 EVO SATA, 0.55 GB/s physical / 0.8 legacy): equal striping straggles at 1.1 GB/s (1.6 legacy), slower than C: alone. Default urgent/hot misses to C: alone; use A: only for weighted (82/18) background bulk or overflow when C: lacks space."
+      }
+    }
+  }
+}

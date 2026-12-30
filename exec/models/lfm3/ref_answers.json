@@ -1,0 +1,52 @@
+{
+  "model": "LFM3-1.7B-QAD-Q4_0.gguf",
+  "n_vocab": 128000,
+  "gen_steps": 16,
+  "prompts": [
+    {
+      "index": 0,
+      "prompt": "<|startoftext|><|im_start|>user\nWhat is the capital of France? Answer in one sentence.<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "prompt_ids": [124894, 124899, 5922, 207, 2992, 355, 278, 5205, 302, 3980, 39, 41774, 296, 734, 12683, 22, 124900, 207, 124899, 63514, 207, 124901, 124902],
+      "gen_ids": [597, 5205, 302, 3980, 355, 4741, 22, 124900, 207, 469, 962, 7078, 28027, 440, 4695, 5250],
+      "gen_pieces": ["The", " capital", " of", " France", " is", " Paris", ".", "<|im_end|>", "\n", " \n", "**", "Note", ":**", " The", " user", " asked"],
+      "gen_text": "The capital of France is Paris.<|im_end|>\n \n**Note:** The user asked",
+      "step0_top10": [{"id": 597, "piece": "The", "logit": 23.014538}, {"id": 124901, "piece": "<think>", "logit": 19.775564}, {"id": 41176, "piece": "Paris", "logit": 14.476007}, {"id": 125019, "piece": "<tool_call>", "logit": 14.008390}, {"id": 440, "piece": " The", "logit": 11.900907}, {"id": 12447, "piece": "Yes", "logit": 11.897488}, {"id": 28271, "piece": "{The", "logit": 11.849562}, {"id": 14225, "piece": "\"The", "logit": 11.569378}, {"id": 124902, "piece": "</think>", "logit": 11.010639}, {"id": 88425, "piece": "\\nThe", "logit": 10.770088}]
+    },
+    {
+      "index": 1,
+      "prompt": "<|startoftext|><|im_start|>user\nCompute 17 + 25 and state the result.<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "prompt_ids": [124894, 124899, 5922, 207, 91189, 229, 916, 1510, 229, 1197, 309, 1924, 278, 1224, 22, 124900, 207, 124899, 63514, 207, 124901, 124902],
+      "gen_ids": [2596, 22999, 32191, 916, 1510, 229, 1197, 88387, 522, 510, 1113, 278, 1046, 5242, 3157, 63990],
+      "gen_pieces": ["To", " compute", " \\(", "17", " +", " ", "25", "\\),", " we", " can", " add", " the", " two", " numbers", " together", ":\n\n"],
+      "gen_text": "To compute \\(17 + 25\\), we can add the two numbers together:\n\n",
+      "step0_top10": [{"id": 2596, "piece": "To", "logit": 19.692249}, {"id": 597, "piece": "The", "logit": 19.366299}, {"id": 916, "piece": "17", "logit": 18.902702}, {"id": 124901, "piece": "<think>", "logit": 17.296883}, {"id": 962, "piece": "**", "logit": 15.963587}, {"id": 9077, "piece": "First", "logit": 15.952242}, {"id": 2083, "piece": "We", "logit": 15.727030}, {"id": 91004, "piece": "\\(", "logit": 15.687929}, {"id": 942, "piece": "16", "logit": 15.311840}, {"id": 885, "piece": "15", "logit": 14.508622}]
+    },
+    {
+      "index": 2,
+      "prompt": "<|startoftext|><|im_start|>user\nAt what temperature in Celsius does water boil at sea level?<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "prompt_ids": [124894, 124899, 5922, 207, 4756, 1119, 4577, 296, 44530, 1676, 1382, 31585, 462, 5046, 1618, 39, 124900, 207, 124899, 63514, 207, 124901, 124902],
+      "gen_ids": [597, 4577, 462, 643, 1382, 2019, 2844, 462, 5046, 1618, 355, 7575, 1595, 8653, 962, 342],
+      "gen_pieces": ["The", " temperature", " at", " which", " water", " bo", "ils", " at", " sea", " level", " is", " **", "100", "°C", "**", " ("],
+      "gen_text": "The temperature at which water boils at sea level is **100°C** (",
+      "step0_top10": [{"id": 597, "piece": "The", "logit": 22.025179}, {"id": 4756, "piece": "At", "logit": 20.749283}, {"id": 23188, "piece": "Water", "logit": 20.499369}, {"id": 124901, "piece": "<think>", "logit": 19.065491}, {"id": 2596, "piece": "To", "logit": 17.816288}, {"id": 4107, "piece": "Pl", "logit": 14.503183}, {"id": 2245, "piece": "Se", "logit": 14.191675}, {"id": 92022, "piece": "Sure", "logit": 13.741971}, {"id": 2083, "piece": "We", "logit": 13.623779}, {"id": 125019, "piece": "<tool_call>", "logit": 13.397154}]
+    },
+    {
+      "index": 3,
+      "prompt": "<|startoftext|><|im_start|>user\nWrite a one-line Python function add(a, b) that returns their sum.<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "prompt_ids": [124894, 124899, 5922, 207, 22497, 267, 734, 13350, 21516, 1446, 1113, 13291, 20, 293, 17, 395, 11615, 648, 9632, 22, 124900, 207, 124899, 63514, 207, 124901, 124902],
+      "gen_ids": [25797, 63513, 207, 3162, 1113, 13291, 20, 293, 4673, 360, 21744, 17319, 278, 9632, 302, 267],
+      "gen_pieces": ["```", "python", "\n", "def", " add", "(a", ",", " b", "):\n", "   ", " \"\"\"", "Return", " the", " sum", " of", " a"],
+      "gen_text": "```python\ndef add(a, b):\n    \"\"\"Return the sum of a",
+      "step0_top10": [{"id": 25797, "piece": "```", "logit": 23.993126}, {"id": 124901, "piece": "<think>", "logit": 17.784462}, {"id": 125019, "piece": "<tool_call>", "logit": 17.603491}, {"id": 72, "piece": "`", "logit": 15.798372}, {"id": 8650, "piece": "Here", "logit": 15.480480}, {"id": 92022, "piece": "Sure", "logit": 15.404383}, {"id": 597, "piece": "The", "logit": 15.271575}, {"id": 2596, "piece": "To", "logit": 14.438860}, {"id": 87946, "piece": "\\boxed", "logit": 13.554507}, {"id": 18367, "piece": "```\n", "logit": 13.527493}]
+    },
+    {
+      "index": 4,
+      "prompt": "<|startoftext|><|im_start|>user\nName the largest planet in our solar system.<|im_end|>\n<|im_start|>assistant\n<think></think>",
+      "prompt_ids": [124894, 124899, 5922, 207, 2617, 278, 6083, 7543, 296, 993, 6609, 1177, 22, 124900, 207, 124899, 63514, 207, 124901, 124902],
+      "gen_ids": [597, 6083, 7543, 296, 993, 6609, 1177, 355, 7575, 50, 23917, 88050, 810, 355, 278, 1028],
+      "gen_pieces": ["The", " largest", " planet", " in", " our", " solar", " system", " is", " **", "J", "upiter", "**.", " It", " is", " the", " most"],
+      "gen_text": "The largest planet in our solar system is **Jupiter**. It is the most",
+      "step0_top10": [{"id": 597, "piece": "The", "logit": 21.383270}, {"id": 124901, "piece": "<think>", "logit": 18.441730}, {"id": 12447, "piece": "Yes", "logit": 14.102248}, {"id": 50, "piece": "J", "logit": 13.935524}, {"id": 25, "piece": "1", "logit": 13.334816}, {"id": 49095, "piece": "Earth", "logit": 12.793055}, {"id": 92022, "piece": "Sure", "logit": 12.432491}, {"id": 47, "piece": "G", "logit": 11.665138}, {"id": 124902, "piece": "</think>", "logit": 11.587628}, {"id": 8277, "piece": "Our", "logit": 11.449082}]
+    }
+  ]
+}

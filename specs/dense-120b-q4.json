@@ -1,0 +1,28 @@
+{
+  "name": "Dense 120B Q4",
+  "source": "Canonical 120B dense transformer shape quantized to Q4_K (4.5 bpw)",
+  "config": {
+    "architectures": ["LlamaForCausalLM"],
+    "model_type": "llama",
+    "num_hidden_layers": 96,
+    "hidden_size": 10240,
+    "intermediate_size": 32768,
+    "num_attention_heads": 80,
+    "num_key_value_heads": 8,
+    "head_dim": 128,
+    "hidden_act": "silu",
+    "vocab_size": 128256,
+    "max_position_embeddings": 131072,
+    "rope_theta": 500000,
+    "tie_word_embeddings": false
+  },
+  "quant": {
+    "default": "Q4_K",
+    "head": "Q4_K",
+    "embed": "Q4_K"
+  },
+  "trace": {
+    "rows": 1,
+    "allow_offload": true
+  }
+}

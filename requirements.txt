@@ -1,0 +1,5 @@
+numpy
+gguf
+pytest
+tokenizers
+jinja2
