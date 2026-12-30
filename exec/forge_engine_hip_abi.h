@@ -115,6 +115,7 @@ struct ForgeHipPrefillStats {
     int32_t tokens_done;
     int32_t chunks_done;
     int32_t yielded;
+    int32_t taps_fed;
     double total_ms;
     double tok_per_s;
     double embed_ms;

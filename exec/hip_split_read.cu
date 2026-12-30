@@ -187,6 +187,7 @@ struct Reader {
     int tap_base = 0, tap_end = 0;
     int parts[4] = {7, 7, 28, 28};
     bool custom_splits = false;
+    bool drain_taps = true;
     std::vector<Centres> centres = std::vector<Centres>(LAYERS);
     static constexpr const char* QUEUEING[STAGES] = {"queueing on the hub", "queueing on the twin", "queueing on the third card"};
     StallNote stall;
@@ -268,6 +269,7 @@ struct Reader {
         if (char set[32]; GetEnvironmentVariableA("FORGE_SCAN_SPLITS", set, sizeof set)) {
             custom_splits = std::sscanf(set, "%d,%d,%d,%d", parts, parts + 1, parts + 2, parts + 3) >= 1;
         }
+        if (char set[16]; GetEnvironmentVariableA("FORGE_DRAIN_TAPS", set, sizeof set)) drain_taps = set[0] != '0';
         if (s.layers != LAYERS) throw std::invalid_argument("the reader needs all 52 layers");
         if (s.ring % PAGE || s.ring < s.window + CHUNK) throw std::invalid_argument("the reader needs a ring of whole pages, 128 longer than the window");
         early = std::move(s.copies);
@@ -699,7 +701,7 @@ struct Reader {
             const int span_pages = ((ringed ? std::min(first + rows, s.window) : first + rows) + PAGE - 1) / PAGE + 1;
             const int base_splits = ringed ? g.near_parts : g.far_parts;
             const int far_cap = custom_splits || span_pages > 1280 ? base_splits : std::min(base_splits, g.card->own == 2 ? 14 : 10);
-            const int far_want = span_pages <= 1280 ? std::max(2, (span_pages + 3) / 4) : std::max(14, (span_pages + 83) / 84);
+            const int far_want = span_pages <= 1280 ? span_pages : std::max(14, (span_pages + 83) / 84);
             const int splits = std::min(ringed ? base_splits : far_cap, ringed ? span_pages : far_want);
 #ifdef FORGE_READ_SEEN
             keep_seen(st, seen[(size_t) (chunk % SEEN_CHUNKS) * LAYERS + l].a[0], g.res + 64 * H, 8 * H);
@@ -748,12 +750,13 @@ struct Reader {
         const int left = StageLine::drain([&](int i) { return ask(stage[i]) == hipErrorNotReady; }, seconds);
         if (left >= 0) give_up(left, "did not empty its queue");
     }
-    template <class Feed> void reach(StageLine& line, Feed&& feed, int chunks, int token) {
+    template <class Feed, class Idle> void reach(StageLine& line, Feed&& feed, int chunks, int token, Idle&& idle) {
         const volatile u32* const done = flags + STAGES;
         const double from = seconds();
         bool told = false;
         for (u32 i = 1; (int) *done < chunks; ++i) {
             if (feed()) continue;
+            idle();
             if (i % 1024 == 0) {
                 for (const Stage& g : stage) nudge(g);
                 const double now = seconds();
@@ -770,6 +773,9 @@ struct Reader {
             _mm_pause();
         }
         if (told) stall.say("the cards went on", seconds() - from, token, flags);
+    }
+    template <class Feed> void reach(StageLine& line, Feed&& feed, int chunks, int token) {
+        reach(line, feed, chunks, token, [] {});
     }
     int read(const ForgeHipPrefillReq& a, int tap_from, ForgeHipPrefillStats& stats) {
         try {
@@ -845,7 +851,46 @@ struct Reader {
             stats.embed_ms += 1e3 * (seconds() - fill);
             done += rows;
         }
-        reach(line, feed, c, from + std::max(0, c - 1) * step);
+        const int tap_want = tap_from >= 0 ? std::max(from, tap_from) : from + done;
+        int tap_fed = tap_want;
+        bool drain_synced = false;
+        const bool can_drain = drain_taps && tap_from >= 0 && tap_want < from + done && c >= 2 && s.tap_put && s.tap_wait;
+        const auto drain_step = [&] {
+            if (!can_drain || line.sent[STAGES - 1] < c) return;
+            const volatile u32* const f = flags;
+            if ((int) f[1] < c || (int) f[2] < c) return;
+            if (!drain_synced) {
+                catch_up();
+                for (int h = 0; h < 2; ++h) {
+                    stage[h].card->mem.here();
+                    ok(hipStreamSynchronize(stage[h].st));
+                }
+                drain_synced = true;
+            }
+            const int ready_c = (int) f[STAGES];
+            _mm_lfence();
+            const int ready_to = std::min(from + done, from + ready_c * step);
+            if (tap_fed >= ready_to) return;
+            tap_end = ready_to;
+            while (tap_fed < ready_to) {
+                const int n = std::min(B, ready_to - tap_fed);
+                place_taps(tap_fed, n);
+                s.tap_put(tap_fed, n);
+                tap_fed += n;
+            }
+        };
+        try {
+            reach(line, feed, c, from + std::max(0, c - 1) * step, drain_step);
+        } catch (...) {
+            if (tap_fed > tap_want && s.tap_wait) {
+                try {
+                    s.tap_wait();
+                } catch (...) {
+                }
+            }
+            throw;
+        }
+        if (tap_fed > tap_want && s.tap_wait) s.tap_wait();
         const double read_ = seconds();
         catch_up();
         wait_all();
@@ -861,6 +906,7 @@ struct Reader {
         stats.tokens_done = done;
         stats.chunks_done = c;
         stats.yielded = done < count;
+        stats.taps_fed = tap_fed - tap_want;
         stats.total_ms = 1e3 * (end - began);
         stats.tok_per_s = done / (end - began);
         stats.gpu_wait_ms = 1e3 * (read_ - open);

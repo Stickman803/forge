@@ -2,9 +2,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#if (defined(__x86_64__) || defined(_M_X64)) && !defined(__HIP_DEVICE_COMPILE__)
+#include <immintrin.h>
+#endif
 
 namespace forge::exec {
 
@@ -17,6 +22,32 @@ constexpr Sight sight_of(int vocab) {
     if (vocab == 262144) return {3072, 10};
     return {6656, 200092};
 }
+
+#if (defined(__x86_64__) || defined(_M_X64)) && !defined(__HIP_DEVICE_COMPILE__)
+__attribute__((target("avx2")))
+inline void widen_bf16_to_f32(const uint16_t* src, float* dst, size_t n) {
+    size_t i = 0;
+    for (; i + 16 <= n; i += 16) {
+        const __m128i h0 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + i));
+        const __m128i h1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + i + 8));
+        const __m256i f0 = _mm256_slli_epi32(_mm256_cvtepu16_epi32(h0), 16);
+        const __m256i f1 = _mm256_slli_epi32(_mm256_cvtepu16_epi32(h1), 16);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i), f0);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i + 8), f1);
+    }
+    for (; i < n; ++i) {
+        const uint32_t bits = uint32_t(src[i]) << 16;
+        std::memcpy(&dst[i], &bits, 4);
+    }
+}
+#else
+inline void widen_bf16_to_f32(const uint16_t* src, float* dst, size_t n) {
+    for (size_t i = 0; i < n; ++i) {
+        const uint32_t bits = uint32_t(src[i]) << 16;
+        std::memcpy(&dst[i], &bits, 4);
+    }
+}
+#endif
 
 struct Picture {
     std::vector<float> rows;
@@ -49,13 +80,10 @@ inline Picture read_picture(const std::string& path, int count, int width) {
     } else if (size_t(size) == cells * 4) {
         if (!whole()) return {};
     } else if (size_t(size) == cells * 2) {
-        std::vector<uint16_t> half(cells);
-        if (std::fread(half.data(), 2, cells, f) != cells) return out;
+        auto half = std::make_unique_for_overwrite<uint16_t[]>(cells);
+        if (std::fread(half.get(), 2, cells, f) != cells) return out;
         out.rows.resize(cells);
-        for (size_t i = 0; i < cells; ++i) {
-            const uint32_t bits = uint32_t(half[i]) << 16;
-            std::memcpy(&out.rows[i], &bits, 4);
-        }
+        widen_bf16_to_f32(half.get(), out.rows.data(), cells);
     }
     return out;
 }

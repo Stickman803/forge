@@ -145,6 +145,7 @@ class NeuralDrafter {
     virtual void ctx_put_peer(int, int, uint32_t, bool) {
         throw std::logic_error("ctx_put_peer not supported by this drafter");
     }
+    virtual void note_ctx_put(int, int) {}
     virtual bool draft_block(int anchor_pos, int anchor_tok, DrafterOut& out) = 0;
     virtual bool submit_block(int anchor_pos, int anchor_tok) {
         (void)anchor_pos;
@@ -428,6 +429,10 @@ class HipDrafterClient final : public NeuralDrafter {
             throw std::runtime_error(err[0] ? std::string(err) : "forge_drafter_ctx_put_peer failed");
         }
         win_.record_put(pos0, count);
+    }
+
+    void note_ctx_put(int pos0, int count) override {
+        if (count > 0) win_.record_put(pos0, count);
     }
 
     bool submit_block(int anchor_pos, int anchor_tok) override {

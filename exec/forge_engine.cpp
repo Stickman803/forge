@@ -2157,7 +2157,7 @@ public:
             if (peer) {
                 const uint32_t seq = ++tap_seq_;
                 backend_->push_taps(tap_rows_buf_, peer_ctx_feats_, peer_tap_flag_, seq);
-                drafter_->ctx_put_peer(p, n, seq, false);
+                drafter_->ctx_put_peer(p, n, seq, p + n < to);
             } else {
                 backend_->read_taps(tap_rows_buf_, tap_scratch_);
                 drafter_->ctx_put(p, n, tap_scratch_.data());
@@ -2273,6 +2273,7 @@ public:
                         set_prefill_cancel_flag(0);
                         active_req_id_.store(-1);
                         forget_from();
+                        if (drafter_) drafter_->rewind(p0);
                         throw;
                     }
                     in_prefill_.store(false);
@@ -2308,7 +2309,12 @@ public:
                         bookmarks_.extend(pf_toks_buf_.begin(), pf_toks_buf_.begin() + done);
                         bookmarks_.spec = state_spec_;
                     }
-                    if (reads && drafter_) give_taps(std::max(p0, taps_at), p0 + done, can_peer_taps);
+                    if (reads && drafter_) {
+                        const int t0 = std::max(p0, taps_at);
+                        const int fed = std::clamp(pf_stats.taps_fed, 0, std::max(0, p0 + done - t0));
+                        if (fed > 0) drafter_->note_ctx_put(t0, fed);
+                        give_taps(t0 + fed, p0 + done, can_peer_taps);
+                    }
                     p0 += done;
                     out.prefill_tokens += done;
                     out.prefill_chunks += pf_stats.chunks_done;

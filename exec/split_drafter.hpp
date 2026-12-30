@@ -302,7 +302,9 @@ struct Drafter {
     u32 *ask = nullptr, *straight = nullptr;
     uint8_t *slips = nullptr;
     u32 epoch = 0, oldest = 0;
+    static constexpr int SAY_RING = 256;
     u32* say = nullptr;
+    int say_slot = 0, say_pending = 0;
     bool foreseen = false;
 #ifndef FORGE_LANES
     Ahead* ahead = nullptr;
@@ -357,7 +359,7 @@ struct Drafter {
         din = m.shared<float>(2 * H);
         ask = m.shared<u32>(ASK_WORDS);
         straight = m.shared<u32>(B);
-        say = m.shared<u32>(ORDER_WORDS);
+        say = m.shared<u32>(SAY_RING * ORDER_WORDS);
         for (int i = 0; i < B; ++i) straight[i] = i;
         slips = m.shared<uint8_t>((size_t) SLIP_ROWS * (SLIP_CODES * 16 + SLIP_SCALES * 4 + 4));
         std::vector<float> e(H);
@@ -388,6 +390,15 @@ struct Drafter {
 #endif
         }
     }
+    void settle_pair() {
+#ifndef FORGE_LANES
+        for (Desk* d : pair) {
+            d->side->mem.here();
+            ok(hipStreamSynchronize(d->side->run.stream));
+        }
+#endif
+        say_pending = 0;
+    }
     void settle() {
 #ifndef FORGE_LANES
         for (Side* s : all) {
@@ -395,21 +406,26 @@ struct Drafter {
             ok(hipStreamSynchronize(s->run.stream));
         }
 #endif
+        say_pending = 0;
     }
 
     void context(int first, int count, const u32* rows, bool given, int other_from = 0, int other_first = 0) {
         if (foreseen) oldest = 0;
         foreseen = false;
-        say[FIRST_ROW] = first;
-        say[TAPPED_ROWS] = count;
-        say[OTHER_FROM] = other_from;
-        say[OTHER_FIRST] = other_first;
+        if (say_pending >= SAY_RING) settle_pair();
+        u32* const s_at = say + (size_t) say_slot * ORDER_WORDS;
+        say_slot = (say_slot + 1) % SAY_RING;
+        ++say_pending;
+        s_at[FIRST_ROW] = first;
+        s_at[TAPPED_ROWS] = count;
+        s_at[OTHER_FROM] = other_from;
+        s_at[OTHER_FIRST] = other_first;
         _mm_sfence();
         for (Desk* d : pair) {
 #ifndef FORGE_LANES
             d->side->run.status = hipSuccess;
 #endif
-            d->side->go(1, 64, bring, say, d->side->order, ORDER_WORDS);
+            d->side->go(1, 64, bring, s_at, d->side->order, ORDER_WORDS);
         }
         take_in(rows, given);
         flush();
@@ -469,7 +485,7 @@ struct Drafter {
             d->mem.put(d->loose, part.data(), part.size() * 4);
         }
         context(first, count, straight, true);
-        settle();
+        settle_pair();
         ++stats.ctx_put_calls;
         stats.ctx_put_ms += 1e3 * (clock() - from);
     }
@@ -488,7 +504,7 @@ struct Drafter {
         } else
 #endif
             context(first, count, rows, false, other_from, other_first);
-        if (wait) settle();
+        if (wait) settle_pair();
         ++stats.ctx_put_calls;
         stats.ctx_put_ms += 1e3 * (clock() - from);
     }

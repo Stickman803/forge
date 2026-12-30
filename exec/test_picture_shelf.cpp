@@ -44,13 +44,10 @@ Was was_read(const std::string& path, int count, int width) {
             out.rows.push_back(__builtin_bit_cast(float, uint32_t(half) << 16));
         }
     }
-    out.mark = 1469598103934665603ull + uint64_t(out.nx);
-    for (size_t i = 0; i + 1 < out.rows.size(); i += 2) {
-        uint64_t two = 0;
-        std::memcpy(&two, out.rows.data() + i, 8);
-        out.mark = (out.mark ^ two) * 1099511628211ull;
-        out.mark ^= out.mark >> 32;
-    }
+    Picture pic;
+    pic.rows = out.rows;
+    pic.nx = out.nx;
+    out.mark = picture_mark(pic);
     return out;
 }
 
@@ -132,6 +129,17 @@ void shelf(const std::string& path) {
     check("a changed file is a new picture", now.count == N && now.mark != ref.mark && s.rows(now, W)->rows == other);
     std::remove(plain.c_str());
     check("a missing file is refused", s.meet(plain, N, W).count == 0);
+    Picture p0{data, 3, 2};
+    const uint64_t base_mark = picture_mark(p0);
+    bool lane_ok = true;
+    for (size_t idx = 0; idx < 16 && idx < data.size(); ++idx) {
+        Picture p1 = p0;
+        p1.rows[idx] += 1.0f;
+        if (picture_mark(p1) == base_mark) lane_ok = false;
+    }
+    Picture pnx = p0;
+    pnx.nx = 4;
+    check("8-lane picture_mark reacts to every lane and nx", lane_ok && picture_mark(pnx) != base_mark);
     for (const std::string& end : {std::string(".grid"), std::string(".bf16"), std::string("0"), std::string("1"), std::string("2"), std::string("3")}) std::remove((path + end).c_str());
 }
 

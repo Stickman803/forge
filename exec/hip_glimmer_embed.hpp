@@ -12,7 +12,9 @@
 #include <unordered_map>
 #include <vector>
 
+#if (defined(__x86_64__) || defined(_M_X64)) && !defined(__HIP_DEVICE_COMPILE__)
 #include <immintrin.h>
+#endif
 
 namespace forge::hip_bridge {
 
@@ -133,6 +135,7 @@ class EmbedTable {
         }
     }
 
+#if (defined(__x86_64__) || defined(_M_X64)) && !defined(__HIP_DEVICE_COMPILE__)
     __attribute__((target("avx2"))) void embed_known(int32_t token_id, float inv, float* out) const {
         const uint8_t* p = packed_.data() + size_t(token_id) * size_t(packed_cols_);
         const uint16_t* s = scale_.data() + size_t(token_id) * size_t(groups_);
@@ -151,6 +154,12 @@ class EmbedTable {
             }
         }
     }
+#else
+    void embed_known(int32_t token_id, float inv, float* out) const {
+        embed_row_raw(token_id, out);
+        for (int i = 0; i < hidden_; ++i) out[i] *= inv;
+    }
+#endif
 
     void embed_row(int32_t token_id, float* out) const {
         if (token_id >= 0 && token_id < int(known_.size()) && known_[token_id] != 0.0f) return embed_known(token_id, known_[token_id], out);
@@ -162,51 +171,7 @@ class EmbedTable {
         if (token_id >= 0 && token_id < int(known_.size())) known_[token_id] = inv;
     }
 
-#if (defined(__x86_64__) || defined(_M_X64)) && !defined(__HIP_DEVICE_COMPILE__)
-__attribute__((target("avx2,fma,f16c")))
-static inline void embed_picture_f16_fast(const float* src, uint16_t* dst, int n, float eps) {
-    __m256 a0 = _mm256_setzero_ps(), a1 = _mm256_setzero_ps(), a2 = _mm256_setzero_ps(), a3 = _mm256_setzero_ps();
-    int i = 0;
-    for (; i + 32 <= n; i += 32) {
-        const __m256 v0 = _mm256_loadu_ps(src + i);
-        const __m256 v1 = _mm256_loadu_ps(src + i + 8);
-        const __m256 v2 = _mm256_loadu_ps(src + i + 16);
-        const __m256 v3 = _mm256_loadu_ps(src + i + 24);
-        a0 = _mm256_fmadd_ps(v0, v0, a0);
-        a1 = _mm256_fmadd_ps(v1, v1, a1);
-        a2 = _mm256_fmadd_ps(v2, v2, a2);
-        a3 = _mm256_fmadd_ps(v3, v3, a3);
-    }
-    __m256 acc = _mm256_add_ps(_mm256_add_ps(a0, a1), _mm256_add_ps(a2, a3));
-    for (; i + 8 <= n; i += 8) {
-        const __m256 v = _mm256_loadu_ps(src + i);
-        acc = _mm256_fmadd_ps(v, v, acc);
-    }
-    alignas(32) float tmp[8];
-    _mm256_store_ps(tmp, acc);
-    float ss = tmp[0] + tmp[1] + tmp[2] + tmp[3] + tmp[4] + tmp[5] + tmp[6] + tmp[7];
-    for (; i < n; ++i) ss += src[i] * src[i];
-    const float inv = 1.0f / std::sqrt(ss / float(n) + eps);
-    const __m256 vinv = _mm256_set1_ps(inv);
-    i = 0;
-    for (; i + 8 <= n; i += 8) {
-        const __m256 v = _mm256_mul_ps(_mm256_loadu_ps(src + i), vinv);
-        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i), _mm256_cvtps_ph(v, _MM_FROUND_TO_NEAREST_INT));
-    }
-    for (; i < n; ++i) dst[i] = __builtin_bit_cast(uint16_t, (_Float16)(src[i] * inv));
-}
-#endif
-
     void embed_row_f16(int32_t token_id, uint16_t* out_f16) const {
-#if (defined(__x86_64__) || defined(_M_X64)) && !defined(__HIP_DEVICE_COMPILE__)
-        if (token_id < 0) {
-            if (!loaded()) throw std::logic_error("embed table not loaded");
-            const auto row = pictures.find(token_id);
-            if (row == pictures.end()) throw std::out_of_range("no such picture row");
-            embed_picture_f16_fast(row->second, out_f16, hidden_, kEps);
-            return;
-        }
-#endif
         if (hidden_ == kHidden) {
             alignas(32) float row[kHidden];
             embed_row(token_id, row);

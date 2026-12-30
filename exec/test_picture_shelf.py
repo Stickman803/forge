@@ -102,9 +102,31 @@ def album(tmp_path):
 
 def ids_of(path, rows=ROWS):
     most = (1 << 64) - 1
+    mul = 1099511628211
+    raw = path.read_bytes()
+    n = len(raw) // 4
+    m = [
+        1469598103934665603,
+        0x9E3779B97F4A7C15 ^ n,
+        0xBF58476D1CE4E5B9,
+        0x94D049BB133111EB,
+        0xD6E8FEB86659FD93,
+        0xA0761D6478BD642F,
+        0xE7037ED1A0B428DB,
+        0x8EBC6AF09C88C6E3,
+    ]
+    bulk = (n // 16) * 64
+    for words in struct.iter_unpack("<8Q", raw[:bulk]):
+        for k in range(8):
+            v = ((m[k] ^ words[k]) * mul) & most
+            m[k] = v ^ (v >> 32)
     mark = 1469598103934665603
-    for (two_floats,) in struct.iter_unpack("<Q", path.read_bytes()):
-        mark = ((mark ^ two_floats) * 1099511628211) & most
+    for v in m:
+        mark = ((mark ^ v) * mul) & most
+        mark ^= mark >> 32
+    tail = raw[bulk : (n // 2) * 8]
+    for (two_floats,) in struct.iter_unpack("<Q", tail):
+        mark = ((mark ^ two_floats) * mul) & most
         mark ^= mark >> 32
     return [-1 - (((((mark ^ ((row + 0x9E3779B9) & 0xFFFFFFFF)) * 0x100000001B3 + 0x51ED27) & most)) & 0x3FFFFFFF) for row in range(rows)]
 

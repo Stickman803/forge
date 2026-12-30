@@ -56,6 +56,8 @@ struct Server : door::Quiet {
     int since_sit = 1, chats = 1, chat = 0, other = -1;
     Ahead ahead;
     std::function<void()> foreseer;
+    std::function<void(int, int)> tap_put;
+    std::function<void()> tap_wait;
     struct Flight {
         bool up = false;
         u32 epoch = 0, key = 0;
@@ -450,6 +452,8 @@ struct Drafting : door::Quiet {
           drafter(server.hub, server.twin, F3 ? &server.small : nullptr, {c.drafter_dir, c.model_dir, c.vocab_order_file, c.mask_id > 0 ? c.mask_id : exec::kDrafterMaskId}, [this](int t, float* to) { server.embed_raw(t, to); }, [this](u32 n) { return server.link.reserve(n); }) {
         drafter.ahead = &server.ahead;
         server.foreseer = [this] { drafter.foresee(server.pushed); };
+        server.tap_put = [this](int at, int n) { drafter.put_rows(at, n, drafter.straight, false); };
+        server.tap_wait = [this] { drafter.settle_pair(); };
         load_seconds = seconds() - from;
         std::fprintf(stderr, "forge split drafter loaded in %.2f s\n", load_seconds);
         std::fflush(stderr);
@@ -457,6 +461,8 @@ struct Drafting : door::Quiet {
     ~Drafting() {
         server.ahead.stand_down();
         server.foreseer = nullptr;
+        server.tap_put = nullptr;
+        server.tap_wait = nullptr;
     }
     void reset() { drafter.window.reset(); }
     void rewind(int len) { drafter.window.rewind(len); }

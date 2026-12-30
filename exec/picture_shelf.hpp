@@ -30,12 +30,38 @@ inline void read_ints(std::string_view text, std::vector<int32_t>& to) {
 }
 
 inline uint64_t picture_mark(const Picture& picture) {
+    constexpr uint64_t kMul = 1099511628211ull;
     const std::vector<float>& p = picture.rows;
+    const size_t n = p.size();
+    uint64_t m[8] = {
+        1469598103934665603ull ^ uint64_t(picture.nx),
+        0x9e3779b97f4a7c15ull ^ uint64_t(n),
+        0xbf58476d1ce4e5b9ull,
+        0x94d049bb133111ebull,
+        0xd6e8feb86659fd93ull,
+        0xa0761d6478bd642full,
+        0xe7037ed1a0b428dbull,
+        0x8ebc6af09c88c6e3ull,
+    };
+    const char* const bytes = reinterpret_cast<const char*>(p.data());
+    size_t i = 0;
+    for (; i + 16 <= n; i += 16) {
+        uint64_t w[8];
+        std::memcpy(w, bytes + i * 4, 64);
+        for (int k = 0; k < 8; ++k) {
+            m[k] = (m[k] ^ w[k]) * kMul;
+            m[k] ^= m[k] >> 32;
+        }
+    }
     uint64_t mark = 1469598103934665603ull + uint64_t(picture.nx);
-    for (size_t i = 0; i + 1 < p.size(); i += 2) {
+    for (int k = 0; k < 8; ++k) {
+        mark = (mark ^ m[k]) * kMul;
+        mark ^= mark >> 32;
+    }
+    for (; i + 1 < n; i += 2) {
         uint64_t two = 0;
-        std::memcpy(&two, p.data() + i, 8);
-        mark = (mark ^ two) * 1099511628211ull;
+        std::memcpy(&two, bytes + i * 4, 8);
+        mark = (mark ^ two) * kMul;
         mark ^= mark >> 32;
     }
     return mark;

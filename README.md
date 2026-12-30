@@ -49,6 +49,8 @@ All on the machine above (i7-14700K, 64 GB DDR4-3200; the cards sit at PCIe 4.0 
 
 The rows come from different builds and days; each is the figure of one recorded run. The Glimmer reading figures are from the version before the writing figure, which read 1.6% slower from an empty chat.
 
+Glimmer v2.19 mostly shortens long chats with pictures. Against v2.18 in alternating runs, time to first token fell from 7,071.5 to 3,959.5 ms for a new picture at 146K tokens (-44.0%) and from 3,931.8 to 222.8 ms for a text turn at 153K with its pictures already read (-94.3%). Reading the prompt took 5.0 to 5.6% less time from 180K to 241K.
+
 Against the hand-written engine Forge replaced, in the same session on the same three cards: one Glimmer cycle of drafting, a 16-row pass and acceptance took 25.0 to 25.3 ms against 27.9 to 28.8, and 19 texts averaged 155.6 against 141.8 tok/s. Nobody has benchmarked Forge against llama.cpp or vLLM under controlled conditions, so this repository makes no claim about that.
 
 Quality was scored as KL divergence from a reference: 0.032 to 0.042 for Glimmer depending on the build, where two summing orders of the reference itself already differ by 0.045 on a 240-position sample, and 0.055 to 0.056 for Qwen4 against the original full-precision weights.

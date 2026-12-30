@@ -23,6 +23,23 @@ The PC was in normal use, some runs used raised memory clocks, and most comparis
 - Later builds, 24 prompts: 165.0 tok/s with a larger share for the RX 6600, then 169.9 once the next pass is queued while the current one runs. Both at temperature 0; at temperature 1 the second reached 159.9.
 - Reading: 2,520 tok/s from an empty chat, 1,810 at 72K, on the 165.0 tok/s build. The next build read 1.6% slower from an empty chat and 0.8% at 72K.
 
+### Glimmer v2.19: long chats and pictures
+
+Against v2.18 on the same three cards, in alternating runs (old, new, new, old) with no errors. Lower is better.
+
+| | v2.18 | v2.19 | |
+|---|---|---|---|
+| Time to first token, 146K tokens with a new picture, 5 turns | 7,071.5 ms | 3,959.5 ms | -44.0% |
+| Time to first token, 153K tokens, a text turn in a chat whose pictures were already read, 5 turns | 3,931.8 ms | 222.8 ms | -94.3% |
+| Prompt reading alone, 180K to 196K | 2,768.3 and 2,772.0 ms | 2,628.8 and 2,636.8 ms | -5.0% |
+| Prompt reading alone, 224K to 241K | 3,211.7 ms | 3,032.6 ms | -5.6% |
+
+- Most of the first two rows is work that no longer happens. v2.18 read every picture of the chat again on each turn. The engine now remembers each file's fingerprint and loads only the pictures that reach past the cached part of the prompt; in the text turns, time outside the picture encoder and the prompt went from 3,322.6 to 17.5 ms.
+- Reading gained from cutting attention over long contexts into up to 28 parts, which costs 24 MiB a card, and from handing the drafter its rows while the last card finishes the final chunk. `FORGE_DRAIN_TAPS=0` turns the second off.
+- At temperature 0 the two v2.19 runs at 180K to 196K gave the same words.
+
+### Quality
+
 | Against the float32 reference | KL | same first choice |
 |---|---|---|
 | the reference with float64 sums, 240 positions | 0.0448 | 89.6% |
