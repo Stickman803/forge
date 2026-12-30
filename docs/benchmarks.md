@@ -9,7 +9,7 @@ Everything here was measured in December 2026 on one PC:
 | CPU, RAM | i7-14700K, 64 GB DDR4-3200 |
 | System | Windows 11, HIP runtime 7.17, the two 6700 XTs linked for direct peer writes |
 
-The PC was in normal use, some runs used raised memory clocks, and most comparisons are one or two alternating pairs. Read differences of 1 to 2% as noise unless a line says how often they repeated. "The earlier engine" is the hand-written HIP engine Forge replaced; it is not published. Token rates include speculative decoding, so they move with the text.
+The PC was in normal use, some runs used raised memory clocks, and most comparisons are one or two alternating pairs. Read differences of 1 to 2% as noise unless a line says how often they repeated. "The earlier engine" is the hand-written HIP engine Forge replaced; it is not published. Token rates include speculative decoding unless a section says otherwise, so they move with the text.
 
 ## Muse Glimmer 1.5 30B (INT4)
 
@@ -38,6 +38,30 @@ Against v2.18 on the same three cards, in alternating runs (old, new, new, old) 
 - Reading gained from cutting attention over long contexts into up to 28 parts, which costs 24 MiB a card, and from handing the drafter its rows while the last card finishes the final chunk. `FORGE_DRAIN_TAPS=0` turns the second off.
 - At temperature 0 the two v2.19 runs at 180K to 196K gave the same words.
 
+### Glimmer v2.20: short requests in long chats
+
+Four arms, v2.19, v2.20, v2.20, v2.19. All 92 requests of each arm gave the same words at temperature 0. The table shows the median time saved over paired requests.
+
+| | saved | pairs |
+|---|---|---|
+| First four requests after a start | 32.1, 47.3, 49.3 and 46.7 ms | 2 each |
+| Reading 1, 4 or 8 new tokens at 185K | 8.9, 7.0 and 5.1 ms, of 48 to 61 | 6 each |
+| Reading 1, 4 or 8 new tokens at 235K | 9.9, 7.8 and 5.9 ms, of 48 | 6 each |
+| Writing 16 tokens at 185K and 235K | 15.0 and 24.5 ms, of 114 and 160 | 10 each |
+| Writing 192 tokens at 185K and 235K | 13.4 and 16.0 ms, of 754 and 853 | 10 each |
+
+At 3K tokens 192 written tokens saved 3.4 ms of 589, and reading a few new tokens was level.
+
+- **Bookmark memory is ready at the start.** The host memory for the first four saved places was pinned when each was first used; now that happens while the weights load.
+- **Global attention computes only the rows in use.** A pass has 16 rows, and the 13 global layers used to compute all of them (`k_attn_pairs`).
+- **The last passes of an answer are queued ahead too**, down to 2 rows. Before, only full 16-row passes were.
+- **Partial results are fetched four at a time** where attention adds up its parts.
+- A lost hand-off now reports the reason, layer and site for all three cards.
+
+Three cold starts with 744 requests and 5,034 passes lost nothing and gave the same words each time. On a dense-sheet reading test both versions got 11 of 12 cells and 5 of 5 boxes.
+
+One pass was lost while v2.20 was being built. A cause we could reproduce is another program opening the cards: starting `hipInfo.exe` over and over beside a running answer broke a pass in v2.19 and in v2.20.
+
 ### Quality
 
 | Against the float32 reference | KL | same first choice |
@@ -55,6 +79,19 @@ The first row is the noise floor: changing only how the reference adds up moves 
 - Writing: 355.3 and 355.4 tok/s in two runs over 24 chats on three cards, against 353.7 and 352.4 before two rounds were queued at once. The words were the same in all 24.
 - KL against the original full-precision model over 4,993 positions: 0.0552 to 0.0564 depending on the width of a pass, first choice the same in 93.3 to 93.4%.
 
+### Qwen4: chats with many pictures
+
+A chat sends every picture again on each turn, and the server used to copy them all into one file that was then cut up again. It now passes a list of the files it already has, and the engine keeps 24 pictures warm in RAM, 512 MiB at most. 19 turns, one more 1920x1080 picture each, in four arms (old, new, new, old) with the same words in all four:
+
+| | copies | list | |
+|---|---|---|---|
+| Written to disk in the session, server and door | 6.38 GB | 31 MB | -99.5% |
+| First word at 10 pictures | 4,511 ms | 4,020 ms | -491 ms |
+| First word at 15 pictures | 4,686 ms | 4,014 ms | -672 ms |
+| First word at 19 pictures | 5,092 ms | 4,216 ms | -876 ms |
+
+The server's half is a patch for Strata: [integrations/strata](../integrations/strata/README.md).
+
 ## Mistral 5 Nano 95B
 
 The model is larger than the three cards' memory. In one recorded configuration 6,180 experts were on the cards and 8,156 in locked RAM, where the processor computes them or they move to a card.
@@ -65,6 +102,16 @@ The model is larger than the three cards' memory. In one recorded configuration 
 ## LFM3-1.7B
 
 Reads 2,088 tok/s and writes 229 tok/s, and matched all five reference answers.
+
+## MiniCPM-o 5.5
+
+The language model on two RX 6700 XTs, 20 layers each, Q4_K_M, no speculative decoding, two loads:
+
+- Writing 122 and 126 tok/s (8.21 and 7.91 ms a token) over 400 tokens; reading 1,014 and 1,011 tok/s over 128.
+- Loss 2.1539 a token against llama.cpp's 2.1528 over 239 tokens, first choice the same in 97.1%.
+- The stock HIP build of llama.cpp-omni logged about 300 ms for a three-token step inside its server, about 10 tok/s. That is a log reading, not a controlled comparison.
+
+[exec/models/minicpmo55](../exec/models/minicpmo55/README.md) has the harder parity test, what made it faster and the voice latencies.
 
 ## Kernel slices from the code generator
 
@@ -84,6 +131,9 @@ Kept because they looked promising first.
 - **Fewer draft rows.** 12 or 8 rows are no faster than 16: 23.6 and 23.2 against 20.9 ms. At 16 rows the matrices already run at the memory's speed.
 - **32-row passes for long copies.** 36.6 ms a pass against 20.7, 1.5 to 2% on edits, and KL a third worse.
 - **Skipping attention values on pages with little weight.** No time saved at 10K, 40K or 75K, because the 32 rows and heads of a wave rarely agree on what to skip.
+- **Sparse global attention for Glimmer.** Tested offline on real 185K captures of three kinds of text: could the 13 global layers read only the pages that matter? For writing, even a perfect choice of 769 pages erred about six times as much as the kernel's own rounding, and cheap choosers lost heads that point at a planted fact. For reading, with 1,024 pages, 0 of 12 layers passed on all three texts. All 13 layers stay dense.
+- **Longer attention runs in Glimmer's passes.** 32, 48 or 64 pages a run instead of 16 changed the words at temperature 0.
+- **A card's whole MiniCPM-o pass in one launch.** 228 steps in one resident kernel gave the same bits, at 8.24 ms a token against 8.00 for separate launches.
 - **3-bit feed-forward weights** by merging neighbouring INT4 codes. KL 0.0942 against 0.0319. No kernel was written.
 - **Whole layers per card for reading.** 19% faster at 8K with the two stages alone, slower inside the engine: 737.6 against 834.4 tok/s.
 - **A bigger slice for the small card.** Past 3,072 feed-forward rows it finished last in the first version; later kernels moved that to 3,584.

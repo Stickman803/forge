@@ -143,6 +143,35 @@ void shelf(const std::string& path) {
     for (const std::string& end : {std::string(".grid"), std::string(".bf16"), std::string("0"), std::string("1"), std::string("2"), std::string("3")}) std::remove((path + end).c_str());
 }
 
+void whole_chats(const std::string& path) {
+    constexpr int W = 64, N = 6;
+    const int most = int(PictureShelf::kWarmWhole);
+    PictureShelf s(true), few;
+    std::vector<PictureRef> all;
+    std::vector<std::string> files;
+    for (int i = 0; i < most + 6; ++i) {
+        files.push_back(save(path + ".w" + std::to_string(i), noise(W * N, uint32_t(i) + 50)));
+        all.push_back(s.meet(files.back(), N, W));
+        (void)few.meet(files.back(), N, W);
+        all.back().held.reset();
+    }
+    const auto turn = [&](PictureShelf& shelf) {
+        std::vector<std::shared_ptr<const Picture>> got;
+        int had = 0;
+        for (const PictureRef& r : all) had += (got.emplace_back(shelf.kept(r))) != nullptr;
+        for (size_t i = 0; i < all.size(); ++i)
+            if (!got[i]) got[i] = shelf.rows(all[i], W);
+        for (size_t i = 0; i < all.size(); ++i)
+            if (!got[i] || got[i]->rows != noise(W * N, uint32_t(i) + 50)) return -1;
+        return had;
+    };
+    (void)turn(s);
+    check("a chat longer than the shelf still finds a full shelf each turn", turn(s) == most && turn(s) == most);
+    (void)turn(few);
+    check("Glimmer's shelf keeps its three", turn(few) == int(PictureShelf::kWarm));
+    for (const std::string& f : files) std::remove(f.c_str());
+}
+
 double ms(auto&& act) {
     const auto from = std::chrono::steady_clock::now();
     act();
@@ -187,6 +216,7 @@ int main(int argc, char** argv) {
     if (argc > 1) return bench(path, std::atoi(argv[1]));
     ints();
     shelf(path);
+    whole_chats(path);
     std::printf("%s\n", g_bad ? "FAILED" : "ALL OK");
     return g_bad != 0;
 }

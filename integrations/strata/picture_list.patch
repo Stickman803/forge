@@ -1,0 +1,116 @@
+diff --git a/terminal/serve/server.py b/terminal/serve/server.py
+index 41782a3..1e7f62c 100644
+--- a/terminal/serve/server.py
++++ b/terminal/serve/server.py
+@@ -3748,10 +3748,21 @@ class Vision:
+ 
+     def _trim_cache(self):
+         """The caller holds self.lock; keep at most 64 images once no batch still needs their paths."""
+-        while len(self.cache) > 64:
+-            old = next(iter(self.cache))
+-            self.cache.pop(old)[0].unlink(missing_ok=True)
++        lent = self._lent()
++        for old in list(self.cache):
++            if len(self.cache) <= 64:
++                break
++            if str(self.cache[old][0]) not in lent:
++                self.cache.pop(old)[0].unlink(missing_ok=True)
++
++    def _lent(self) -> set:
++        self.lists = {p: files for p, files in getattr(self, "lists", {}).items() if p.exists()}
++        return {f for files in self.lists.values() for f in files}
+ 
++    def write_list(self, path: Path, encoded: list) -> None:
++        with self.lock:
++            path.write_text("SVEL1\n" + "".join(f"{n} {p}\n" for p, n in encoded), encoding="utf-8", newline="\n")
++            self.lists = {**getattr(self, "lists", {}), path: {str(p) for p, _ in encoded}}
+ 
+     @contextlib.contextmanager
+     def batch(self):
+@@ -3816,7 +3827,7 @@ class Vision:
+             self.cache[key] = (out, int(line.split()[1]))
+             self.warn_if_over_limit(self.cache[key][1])
+             if not self.cache_batches:
+-                held = {str(p) for p in keep} | {str(out)}
++                held = {str(p) for p in keep} | {str(out)} | self._lent()
+                 for old in list(self.cache):                           # oldest first, but never one still in use
+                     if len(self.cache) <= 64:
+                         break
+@@ -6228,7 +6239,10 @@ class Service:
+                 # conversation cache matches a picture by what it is, not by its embedding floats: a picture encoded again
+                 # (an encoder restart, the cache's eviction) with other bits still matches its checkpoints
+                 self.embeddings.keys = [Path(p).stem[:16] for p, _ in encoded]
+-                write_temporary(combined, [p for p, _ in encoded])
++                if str((getattr(self.engine, "info", None) or {}).get("picture_list")) == "1" and hasattr(self.vision, "write_list"):
++                    self.vision.write_list(combined, encoded)
++                else:
++                    write_temporary(combined, [p for p, _ in encoded])
+         auto_prefix = False
+         inkling_shared_ok = str((getattr(self.engine, "info", None) or {}).get("shared_prefix")) == "1"
+         if (req is not None and "strata_prefix" not in req and self.inkling and not had_images and
+diff --git a/terminal/serve/test_picture_list.py b/terminal/serve/test_picture_list.py
+new file mode 100644
+--- /dev/null
++++ b/terminal/serve/test_picture_list.py
+@@ -0,0 +1,61 @@
++import os
++import threading
++import unittest
++
++from serve.test_vision_cache import VisionCacheLifetime, picture, record
++
++
++class PictureList(VisionCacheLifetime):
++    def lists(self, svc):
++        svc.engine.info = {"picture_list": "1"}
++
++    def named(self, path):
++        head, *lines = path.read_text(encoding="utf-8").splitlines()
++        self.assertEqual(head, "SVEL1")
++        return [line.split(" ", 1)[1] for line in lines]
++
++    def test_names_every_picture_in_order_and_the_same_way_each_turn(self):
++        with self.service() as (svc, v, pipe):
++            self.lists(svc)
++            seen = []
++            for values in (range(3), range(4), [0, 1, 0]):
++                self.prepare(svc, values)
++                names = self.named(svc.embeddings.path)
++                self.assertEqual([open(n, "rb").read() for n in names], [record(picture(i)) for i in values])
++                seen.append(names)
++                svc.drop_embeddings()
++            self.assertEqual(seen[1][:3], seen[0])
++            self.assertEqual(seen[2], [seen[0][0], seen[0][1], seen[0][0]])
++            self.assertEqual(pipe.calls, 4)
++            self.assert_idle(svc, v)
++
++    def test_a_waiting_request_keeps_its_files_while_others_fill_the_cache(self):
++        with self.service() as (svc, v, pipe):
++            self.lists(svc)
++            ids, thinking, max_new = self.prepare(svc, range(5))
++            names = self.named(svc.embeddings.path)
++            for i in range(100, 300):
++                v.encode(str(i))
++            self.assertEqual([open(n, "rb").read() for n in names], [record(picture(i)) for i in range(5)])
++            self.assertLessEqual(len(v.cache), 65)
++            gen = svc.run(ids, thinking, None, max_new, {}, threading.Event())
++            next(gen)
++            gen.close()
++            for i in range(300, 370):
++                v.encode(str(i))
++            self.assertFalse(any(map(os.path.exists, names)))
++            self.assert_idle(svc, v)
++
++    def test_more_pictures_than_the_cache_holds(self):
++        with self.service() as (svc, v, pipe):
++            self.lists(svc)
++            self.prepare(svc, range(130))
++            self.assertEqual([open(n, "rb").read() for n in self.named(svc.embeddings.path)], [record(picture(i)) for i in range(130)])
++            svc.drop_embeddings()
++            v.encode("0")
++            v.encode("500")
++            self.assert_idle(svc, v)
++
++
++if __name__ == "__main__":
++    unittest.main()

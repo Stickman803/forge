@@ -671,6 +671,38 @@ FORGE_JOB void attn_job(const Attn& a, int job_, int w_, LdsReal* lds) {
     }
 }
 
+template <int HOP>
+FORGE_FI void merge_runs(const float* part, const float2* totals, int row, int lane, int runs, bool prefetch, f32x4& acc, float& z) {
+    const Gptr<const f32x2> t = (Gptr<const f32x2>) totals + row;
+    const Gptr<const f32x4> v = (Gptr<const f32x4>) part + row * 32 + lane;
+    float top = kBlind;
+#pragma nounroll
+    for (int r = lane; r < ((runs + 31) & ~31); r += 32) top = fmaxf(top, r < runs ? t[(size_t) r * HOP][1] : kBlind);
+    top = wmax32(top);
+    const auto add = [&](f32x2 now, f32x4 values) __attribute__((always_inline)) {
+        const float f = exp2n(now[1] - top);
+        z = fmaf(f, now[0], z);
+        acc += f * values;
+    };
+    int r = 0;
+    if (prefetch) {
+#pragma nounroll
+        for (; r + 4 <= runs; r += 4) {
+            f32x2 ends[4];
+            f32x4 values[4];
+#pragma unroll
+            for (int i = 0; i < 4; ++i) {
+                ends[i] = t[(size_t) (r + i) * HOP];
+                values[i] = v[(size_t) (r + i) * HOP * 32];
+            }
+#pragma unroll
+            for (int i = 0; i < 4; ++i) add(ends[i], values[i]);
+        }
+    }
+#pragma nounroll
+    for (; r < runs; ++r) add(t[(size_t) r * HOP], v[(size_t) r * HOP * 32]);
+}
+
 struct AttnFin {
     const float* part;
     const float2* zr;
@@ -901,6 +933,15 @@ template <class S> FORGE_JOB void kv_move_job(const KvMove& a, int j_) {
 #pragma unroll
     for (int t = 0; t < VN; ++t) poke<uint8_t>(uni(a.V), ((to / 4) * S::HD + t * 32 + lane) * 4 + to % 4, (uint8_t) (v[t] >> (8 * (from % 4))));
     if (lane < 3) meta[meta_at(to, lane)] = meta[meta_at(from, lane)];
+}
+
+template <class S, int B>
+__global__ void __launch_bounds__(S::WV * 32) k_attn_pairs(const u32* K, const u32* V, const u32* Q, const float* meta, const float* qf, const PageRef* refs,
+                                                          const u32* list, const u32* anc, const int* lo, const int* hi, float* part, float2* zr, int span, int pairs) {
+    static_assert(S::RT == 2 && S::ONE_LIST && S::jobs(B, 1) == B / 2);
+    const u32 j = blockIdx.x, run = j / (u32) pairs, job = run * (B / 2) + j % (u32) pairs;
+    __shared__ float lds[attn_lds(S::WV)];
+    attn_job<S, B, false>({K, V, Q, meta, qf, refs, nullptr, list, anc, lo, hi, part, zr, span, 2, 0.f}, (int) job, (int) (threadIdx.x >> 5), (LdsReal*) lds);
 }
 
 template <class S, int B, bool GATHER>

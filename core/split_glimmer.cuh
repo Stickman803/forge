@@ -861,11 +861,11 @@ FORGE_FI float four_bits(float x) {
 }
 
 template <int PARTS, bool GATED>
-FORGE_FI void close_heads(f32x4 acc, float z, const float* raw, u32* x, LdsReal* red, FORGE_AS3 int* count) {
+FORGE_FI void close_heads(f32x4 acc, float z, const float* raw, u32* x, LdsReal* red, FORGE_AS3 int* count, bool active = true) {
     const int b = blockIdx.x, h = threadIdx.x >> 5, lane = lane_id();
     const Gptr<const float> gate = (Gptr<const float>) raw + (size_t) b * ROWS_A + HALF_A + 2 * HD + h * HD + lane * 4;
     f32x4 g{};
-    if constexpr (GATED) {
+    if (GATED && active) {
         g = *(Gptr<const f32x4>) gate;
 #pragma unroll
         for (int p = 1; p < PARTS; ++p) g += *(Gptr<const f32x4>) (gate + (size_t) p * B * ROWS_A);
@@ -1011,24 +1011,15 @@ __global__ void __launch_bounds__(256) heads(const float* raw, const u64* inc, u
 }
 
 template <int PARTS>
-__global__ void __launch_bounds__(512) gather(const float* part, const float2* totals, const float* raw, u32* x, int runs) {
+__global__ void __launch_bounds__(512) gather(const float* part, const float2* totals, const float* raw, u32* x, int runs, int active_rows, bool prefetch) {
     __shared__ float red[16];
     __shared__ int count[16];
-    const int b = blockIdx.x, h = threadIdx.x >> 5, lane = lane_id(), row = b * QH + h, hop = B * QH;
-    const Gptr<const f32x2> t = (Gptr<const f32x2>) totals + row;
-    float top = kBlind, z = 0.f;
-#pragma nounroll
-    for (int r = lane; r < ((runs + 31) & ~31); r += 32) top = fmaxf(top, r < runs ? ((Gptr<const float>) (t + (size_t) r * hop))[1] : kBlind);
-    top = wmax32(top);
+    const int b = blockIdx.x, h = threadIdx.x >> 5;
+    const bool active = b < active_rows;
     f32x4 acc{};
-#pragma nounroll
-    for (int r = 0; r < runs; ++r) {
-        const f32x2 now = t[(size_t) r * hop];
-        const float f = exp2n(now[1] - top);
-        z = fmaf(f, now[0], z);
-        acc += f * *((Gptr<const f32x4>) part + ((size_t) r * hop + row) * 32 + lane);
-    }
-    close_heads<PARTS, true>(acc, z, raw, x, (LdsReal*) red, (FORGE_AS3 int*) count);
+    float z = 0.f;
+    if (active) merge_runs<B * QH>(part, totals, b * QH + h, lane_id(), runs, prefetch, acc, z);
+    close_heads<PARTS, true>(acc, z, raw, x, (LdsReal*) red, (FORGE_AS3 int*) count, active);
 }
 
 template <int F>

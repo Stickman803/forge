@@ -38,7 +38,7 @@ More detail: [docs/architecture.md](docs/architecture.md).
 
 ## Measured results
 
-All on the machine above (i7-14700K, 64 GB DDR4-3200; the cards sit at PCIe 4.0 x16, x4 behind a riser, and 3.0 x4). Speeds are wall-clock with speculative decoding on, so they depend on the text. [docs/benchmarks.md](docs/benchmarks.md) has the conditions, the comparisons and the experiments that lost.
+All on the machine above (i7-14700K, 64 GB DDR4-3200; the cards sit at PCIe 4.0 x16, x4 behind a riser, and 3.0 x4). Speeds are wall-clock with speculative decoding on unless a row says otherwise, so they depend on the text. [docs/benchmarks.md](docs/benchmarks.md) has the conditions, the comparisons and the experiments that lost.
 
 | Model | Cards | Writing | Reading |
 |---|---|---|---|
@@ -46,10 +46,17 @@ All on the machine above (i7-14700K, 64 GB DDR4-3200; the cards sit at PCIe 4.0 
 | Qwen4-35B-A3B | 3 | 355 tok/s, mean of 24 chats | 4,527 tok/s at 44K, 4,177 at 120K |
 | Mistral 5 Nano 95B, most experts in system RAM | 3 | 138.7 tok/s over four short stories | 1,922 tok/s over 101,787 tokens |
 | LFM3-1.7B | 1 | 229 tok/s | 2,088 tok/s |
+| MiniCPM-o 5.5, language model, no speculative decoding | 2 | 122 to 126 tok/s | 1,011 to 1,014 tok/s |
 
 The rows come from different builds and days; each is the figure of one recorded run. The Glimmer reading figures are from the version before the writing figure, which read 1.6% slower from an empty chat.
 
 Glimmer v2.19 mostly shortens long chats with pictures. Against v2.18 in alternating runs, time to first token fell from 7,071.5 to 3,959.5 ms for a new picture at 146K tokens (-44.0%) and from 3,931.8 to 222.8 ms for a text turn at 153K with its pictures already read (-94.3%). Reading the prompt took 5.0 to 5.6% less time from 180K to 241K.
+
+Glimmer v2.20 shortens small requests in long chats: 16 tokens at 235K tokens of context take 24.5 ms less than in v2.19, at 185K 15.0 ms less, with the same words in all 92 paired requests.
+
+Qwen4 chats with many pictures now pass a list of files instead of copies: 31 MB written to disk over 19 turns instead of 6.38 GB, and the first word at 19 pictures after 4,216 instead of 5,092 ms. Strata's server can do the same with [a small patch](integrations/strata/README.md).
+
+MiniCPM-o 5.5 runs behind `llama_decode` in llama.cpp-omni, so the omni server holds live voice conversations with it: [exec/models/minicpmo55](exec/models/minicpmo55/README.md).
 
 Against the hand-written engine Forge replaced, in the same session on the same three cards: one Glimmer cycle of drafting, a 16-row pass and acceptance took 25.0 to 25.3 ms against 27.9 to 28.8, and 19 texts averaged 155.6 against 141.8 tok/s. Nobody has benchmarked Forge against llama.cpp or vLLM under controlled conditions, so this repository makes no claim about that.
 
@@ -91,12 +98,14 @@ python -m pytest
 
 | Script | Builds |
 |---|---|
-| `exec\build_serve.bat` | the engine and the CPU stand-in the server tests use; run it before pytest |
+| `exec\build_serve.bat` | the engine, the door for Strata's server and the CPU stand-in the server tests use; run it before pytest |
 | `exec\build_hip_bridge.bat` | Glimmer on two cards, with its drafter |
 | `exec\relay_check.bat serve3` | Glimmer split over three cards |
+| `exec\relay_check.bat read3` | the same with the long-context reader and saved places |
 | `exec\build_qwen4_dll.bat` | Qwen4 |
 | `exec\build_mistral5_dll.bat` | Mistral 5 Nano; its drafter is `build_mistral5_drafter.bat` |
 | `exec\build_lfm3_dll.bat` | LFM3 |
+| `exec\models\minicpmo55\build_minicpmo55.bat` | MiniCPM-o 5.5, with its checks |
 | `core\ops\compile_check.bat` | every shared kernel for both targets, with CPU checks against reference math |
 | `p2p\build.bat` | the PCIe microbenchmarks; the Vulkan ones need `VULKAN_SDK` |
 
@@ -120,7 +129,8 @@ hw_profile.json           measured rates of the machine; measured.json holds pas
 core/                     codegen, step programs, transport, collectives, CPU expert kernels
 core/ops/                 RDNA 2 kernels; check/ runs them on the CPU and audits the compiled ISA
 exec/                     engine, server, split executors, model backends
-exec/models/              qwen4, mistral5, lfm3
+exec/models/              qwen4, mistral5, lfm3, minicpmo55
+integrations/             patches for other servers
 mem/                      packs, expert pool, WDDM-aware allocation
 sched/                    scheduler, KV and prefix cache
 bench/                    roofline and kernel benchmarks, scoring against references

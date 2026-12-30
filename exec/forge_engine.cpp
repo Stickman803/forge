@@ -588,15 +588,16 @@ class ForgeEngine {
         const auto mine = std::find_if(looking_.begin(), looking_.end(), [&](const Looking& l) { return l.req == &req; });
         if (mine == looking_.end()) return;
         bool more = false;
+        const auto wanted = [&](size_t i) { return req.pictures[i].end > from && !mine->rows[i]; };
+        for (size_t i = 0; i < req.pictures.size(); ++i)
+            if (wanted(i) && (mine->rows[i] = shelf_.kept(req.pictures[i]))) more = true;
         for (size_t i = 0; i < req.pictures.size(); ++i) {
-            const PictureRef& picture = req.pictures[i];
-            if (picture.end > from && !mine->rows[i]) {
-                mine->rows[i] = shelf_.rows(picture, sight_.width);
-                if (!mine->rows[i]) throw UnreadPicture(kUnread);
-                more = true;
-            }
-            picture.held.reset();
+            if (!wanted(i)) continue;
+            mine->rows[i] = shelf_.rows(req.pictures[i], sight_.width);
+            if (!mine->rows[i]) throw UnreadPicture(kUnread);
+            more = true;
         }
+        for (const PictureRef& picture : req.pictures) picture.held.reset();
         if (more) show_pictures();
     }
     void show_pictures() {
@@ -1299,7 +1300,7 @@ public:
     };
     static constexpr const char* kUnread = "a picture's file could not be read";
     static constexpr const char* kBlank = " \t\n\v\f\r";
-    PictureShelf shelf_;
+    PictureShelf shelf_{cfg_.recurrent || backend_->wants_grid()};
     std::unordered_map<int64_t, std::vector<PictureRef>> pictures_;
     std::vector<Looking> looking_;
     std::vector<Seat> seats_;
@@ -2543,6 +2544,7 @@ public:
         } leaving{*this, me.seat};
         double &sum_draft_ms = me.draft_ms, &sum_queue_ms = me.queue_ms, &sum_target_ms = me.target_ms, &sum_tap_ms = me.tap_ms, &sum_host_ms = me.host_ms;
         DrafterOut dr_out;
+        const bool queue_short = !cfg_.recurrent && cfg_.vocab == 202048 && cfg_.rows == 16;
         int passes_here = 0;
         while (!me.done && int(out.tokens.size()) < room && !is_cancelled(req.id, branch)) {
             if (Writing* const with = partner(me)) {
@@ -2567,7 +2569,8 @@ public:
             make_room(4);
             tell_noise();
             const int left = room - int(out.tokens.size());
-            const int max_draft = std::min(cfg_.rows - 1, left - 1);
+            const int queue_rows = std::min(cfg_.rows, left);
+            const int max_draft = queue_rows - 1;
             const int base_pos = int(context.size());
             draws.pos = base_pos;
             DraftProposal draft;
@@ -2581,10 +2584,10 @@ public:
                 if (drafter_) {
                     const bool try_qa = batched_gpu && use_topk_fast && cfg_.use_queue_ahead &&
                                         streams_bound_ && backend_->supports_queue_ahead() &&
-                                        drafter_->supports_peer_runtime() && (max_draft == cfg_.rows - 1);
+                                        drafter_->supports_peer_runtime() && (queue_short || max_draft == cfg_.rows - 1);
                     if (try_qa && drafter_->submit_block(base_pos, anchor)) {
                         const auto t_q0 = std::chrono::steady_clock::now();
-                        backend_->queue_ahead(base_pos, cfg_.rows, true, false, kv_, topk_want);
+                        backend_->queue_ahead(base_pos, queue_rows, true, false, kv_, topk_want);
                         const auto t_q1 = std::chrono::steady_clock::now();
                         sum_queue_ms += std::chrono::duration<double, std::milli>(t_q1 - t_q0).count();
                         did_queue_ahead = true;
@@ -2638,7 +2641,7 @@ public:
             if (batched_gpu && use_topk_fast) {
                 draft.check();
                 const int real_rows = draft.rows();
-                const int eval_rows = did_queue_ahead ? cfg_.rows : real_rows;
+                const int eval_rows = did_queue_ahead ? queue_rows : real_rows;
                 step_direct = !did_queue_ahead && real_rows == 1 && (base_pos % forge::sched::kPage != 0);
                 row_tokens_buf_.assign(size_t(eval_rows), 0);
                 row_pos_buf_.assign(size_t(eval_rows), base_pos);
@@ -2699,9 +2702,7 @@ public:
                     }
                 }
                 if (any_ovf) {
-                    const bool fb_direct = real_rows == 1 && (base_pos % forge::sched::kPage != 0);
-                    step_direct = fb_direct;
-                    const auto fb = backend_->forward_batch(base_pos, row_tokens_buf_, row_pos_buf_, parents_buf_, kv_, fb_direct, true);
+                    const auto fb = backend_->forward_batch(base_pos, row_tokens_buf_, row_pos_buf_, parents_buf_, kv_, step_direct, true);
                     vr = forge::sched::verify(
                         draft,
                         [&](int row, int next_pos) -> Token {

@@ -1,0 +1,651 @@
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -1,3 +1,4 @@
++#include "llama-forge.h"
+ #include "llama-context.h"
+ 
+ #include "ggml.h"
+@@ -350,7 +351,11 @@
+     }
+ 
+     // init the memory module
+-    if (!hparams.vocab_only) {
++    if (llama_forge::wants(model, params)) {
++        auto made = llama_forge::make(model, cparams.n_ctx);
++        forge = made.get();
++        memory = std::move(made);
++    } else if (!hparams.vocab_only) {
+         llama_memory_params params_mem = {
+             /*.type_k   =*/ params.type_k,
+             /*.type_v   =*/ params.type_v,
+@@ -362,7 +367,7 @@
+     }
+ 
+     // init backends
+-    if (!hparams.vocab_only) {
++    if (!hparams.vocab_only && !forge) {
+         LLAMA_LOG_DEBUG("%s: enumerating backends\n", __func__);
+ 
+         backend_buft.clear();
+@@ -786,7 +791,7 @@
+ }
+ 
+ bool llama_context::memory_update(bool optimize) {
+-    if (!memory) {
++    if (!memory || forge) {
+         return false;
+     }
+ 
+@@ -844,6 +849,10 @@
+ }
+ 
+ float * llama_context::get_logits() {
++    if (forge) {
++        return forge->logits();
++    }
++
+     output_reorder();
+ 
+     return logits.data;
+@@ -879,6 +888,10 @@
+ }
+ 
+ float * llama_context::get_logits_ith(int32_t i) {
++    if (forge) {
++        return forge->logits_ith(i);
++    }
++
+     output_reorder();
+ 
+     try {
+@@ -899,6 +912,10 @@
+ }
+ 
+ float * llama_context::get_embeddings() {
++    if (forge) {
++        return forge->hidden();
++    }
++
+     output_reorder();
+ 
+     return embd.data;
+@@ -909,6 +926,10 @@
+ }
+ 
+ float * llama_context::get_embeddings_ith(int32_t i) {
++    if (forge) {
++        return forge->hidden_ith(i);
++    }
++
+     output_reorder();
+ 
+     try {
+@@ -1866,6 +1887,23 @@
+         return -1;
+     }
+ 
++    if (forge) {
++        if (abort_callback && abort_callback(abort_callback_data)) {
++            return 2;
++        }
++        const int64_t t_from = ggml_time_us();
++        const int     ret    = forge->decode(batch_inp, cparams.embeddings);
++        const int64_t t_took = ggml_time_us() - t_from;
++        if (batch_inp.n_tokens == 1) {
++            t_eval_us += t_took;
++            n_eval++;
++        } else {
++            t_p_eval_us += t_took;
++            n_p_eval += batch_inp.n_tokens;
++        }
++        return ret;
++    }
++
+     const auto & vocab   = model.vocab;
+     const auto & hparams = model.hparams;
+ 
+@@ -3137,6 +3175,10 @@
+ static constexpr uint32_t io_magic = 0xaf143cd8;
+ 
+ size_t llama_context::state_seq_get_size(llama_seq_id seq_id, llama_state_seq_flags flags) {
++    if (forge) {
++        return seq_id == 0 ? forge->state_size(flags) : 0;
++    }
++
+     llama_io_write_dummy io(flags & LLAMA_STATE_SEQ_FLAGS_ON_DEVICE);
+     try {
+         io.write(&io_magic, sizeof(io_magic));
+@@ -3150,6 +3192,10 @@
+ }
+ 
+ size_t llama_context::state_seq_get_data(llama_seq_id seq_id, uint8_t * dst, size_t size, llama_state_seq_flags flags) {
++    if (forge) {
++        return seq_id == 0 ? forge->state_get(dst, size, flags) : 0;
++    }
++
+     std::unique_ptr<llama_io_write_i> io;
+     if (flags & LLAMA_STATE_SEQ_FLAGS_ON_DEVICE) {
+         io = std::make_unique<llama_io_write_device>(dst, size, mem_storage[seq_id]);
+@@ -3169,6 +3215,10 @@
+ }
+ 
+ size_t llama_context::state_seq_set_data(llama_seq_id seq_id, const uint8_t * src, size_t size, llama_state_seq_flags flags) {
++    if (forge) {
++        return seq_id == 0 ? forge->state_set(src, size, flags) : 0;
++    }
++
+     std::unique_ptr<llama_io_read_i> io;
+     if (flags & LLAMA_STATE_SEQ_FLAGS_ON_DEVICE) {
+         // create a temporary io to read the magic and the src seq_id
+@@ -3431,6 +3481,9 @@
+             ret[buft].context += size;
+         }
+     }
++    if (forge) {
++        return ret;
++    }
+     if (model.hparams.no_alloc) {
+         for (size_t i = 0; i < backends.size(); ++i) {
+             ggml_backend_t             backend = backends[i].get();
+--- a/src/llama-context.h
++++ b/src/llama-context.h
+@@ -22,6 +22,7 @@
+ 
+ // "memory" as in abstract memory for the context
+ struct llama_memory_i;
++struct llama_forge;
+ struct llama_memory_context_i;
+ 
+ // stores copy of the memory in device buffer. used for fast state save/load
+@@ -290,6 +291,7 @@
+     llama_cross cross; // TODO: tmp for handling cross-attention - need something better probably
+ 
+     std::unique_ptr<llama_memory_i> memory;
++    llama_forge * forge = nullptr;
+ 
+     // decode output (2-dimensional array: [n_outputs][n_vocab])
+     buffer_view<float> logits = {nullptr, 0};
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -18,6 +18,7 @@
+             llama-context.cpp
+             llama-cparams.cpp
+             llama-grammar.cpp
++            llama-forge.cpp
+             llama-graph.cpp
+             llama-hparams.cpp
+             llama-impl.cpp
+--- /dev/null
++++ b/src/llama-forge.h
+@@ -0,0 +1,24 @@
++#pragma once
++
++#include "llama.h"
++#include "llama-memory.h"
++
++#include <memory>
++#include <vector>
++
++struct llama_model;
++
++struct llama_forge : llama_memory_i {
++    static bool wants(const llama_model & model, const llama_context_params & params);
++    static std::unique_ptr<llama_forge> make(const llama_model & model, uint32_t n_ctx);
++
++    virtual int     decode(const llama_batch & batch, bool all_hidden) = 0;
++    virtual float * logits() = 0;
++    virtual float * logits_ith(int32_t i) = 0;
++    virtual float * hidden() = 0;
++    virtual float * hidden_ith(int32_t i) = 0;
++
++    virtual size_t state_size(llama_state_seq_flags flags) const = 0;
++    virtual size_t state_get(uint8_t * to, size_t size, llama_state_seq_flags flags) = 0;
++    virtual size_t state_set(const uint8_t * from, size_t size, llama_state_seq_flags flags) = 0;
++};
+--- /dev/null
++++ b/src/llama-forge.cpp
+@@ -0,0 +1,364 @@
++#include "llama-forge.h"
++
++#include "llama-impl.h"
++#include "llama-model.h"
++
++#include "forge_minicpmo55_abi.h"
++
++#include <algorithm>
++#include <cstdlib>
++#include <cstring>
++#include <limits>
++#include <stdexcept>
++#include <string>
++
++#ifdef _WIN32
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#else
++#include <dlfcn.h>
++#endif
++
++namespace {
++
++struct library {
++    void * handle = nullptr;
++
++    decltype(&forge_mo55_create)     create     = nullptr;
++    decltype(&forge_mo55_destroy)    destroy    = nullptr;
++    decltype(&forge_mo55_info)       info       = nullptr;
++    decltype(&forge_mo55_decode)     decode     = nullptr;
++    decltype(&forge_mo55_clear)      clear      = nullptr;
++    decltype(&forge_mo55_kv_remove)  kv_remove  = nullptr;
++    decltype(&forge_mo55_kv_shift)   kv_shift   = nullptr;
++    decltype(&forge_mo55_kv_range)   kv_range   = nullptr;
++    decltype(&forge_mo55_state_save) state_save = nullptr;
++    decltype(&forge_mo55_state_load) state_load = nullptr;
++
++    template <class F> void find(F & f, const char * name) {
++#ifdef _WIN32
++        f = (F) (void *) GetProcAddress((HMODULE) handle, name);
++#else
++        f = (F) dlsym(handle, name);
++#endif
++        if (!f) {
++            throw std::runtime_error(std::string("LLAMA_FORGE_DLL has no ") + name);
++        }
++    }
++
++    explicit library(const char * path) {
++#ifdef _WIN32
++        handle = (void *) LoadLibraryExA(path, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
++#else
++        handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
++#endif
++        if (!handle) {
++            throw std::runtime_error(std::string("cannot load LLAMA_FORGE_DLL ") + path);
++        }
++        find(create,     "forge_mo55_create");
++        find(destroy,    "forge_mo55_destroy");
++        find(info,       "forge_mo55_info");
++        find(decode,     "forge_mo55_decode");
++        find(clear,      "forge_mo55_clear");
++        find(kv_remove,  "forge_mo55_kv_remove");
++        find(kv_shift,   "forge_mo55_kv_shift");
++        find(kv_range,   "forge_mo55_kv_range");
++        find(state_save, "forge_mo55_state_save");
++        find(state_load, "forge_mo55_state_load");
++    }
++};
++
++int number(const char * name, int otherwise) {
++    const char * v = std::getenv(name);
++    return v && *v ? std::atoi(v) : otherwise;
++}
++
++constexpr int SNAPSHOTS = 3;
++
++struct ticket {
++    char      magic[8];
++    int32_t   slot;
++    llama_pos tail;
++    uint64_t  serial;
++};
++
++struct engine final : llama_forge {
++    library lib;
++    void *  core = nullptr;
++    char    why[512] = {};
++
++    int       vocab = 0;
++    int       width = 0;
++    llama_pos tail  = -1;
++    uint64_t  moves = 0;
++    uint64_t  saves = 0;
++    uint64_t  slots[SNAPSHOTS] = {};
++
++    std::vector<float>   out;
++    std::vector<float>   seen;
++    std::vector<int32_t> row_of;
++    std::vector<int8_t>  want;
++    std::vector<int32_t> pos;
++    int rows = 0;
++    int outs = 0;
++    bool has_seen = false;
++
++    engine(const char * dll, const char * pack, int n_ctx, int n_vocab, int n_embd) : lib(dll) {
++        const ForgeMo55Config c = {
++            pack, n_ctx, number("LLAMA_FORGE_BUS_FIRST", 0), number("LLAMA_FORGE_BUS_SECOND", 0), number("LLAMA_FORGE_SPLIT", 0), SNAPSHOTS,
++        };
++        if (lib.create(&c, &core, why, sizeof why)) {
++            throw std::runtime_error(std::string("Forge: ") + why);
++        }
++        ForgeMo55Info i = {};
++        lib.info(core, &i);
++        vocab = i.vocab;
++        width = i.width;
++        if (i.abi != FORGE_MO55_ABI || vocab != n_vocab || width != n_embd) {
++            lib.destroy(core);
++            throw std::runtime_error("Forge: the pack or the DLL belongs to another model");
++        }
++        LLAMA_LOG_INFO("%s: Forge runs the LLM: layers 0-%d take %.2f GiB, layers %d-%d take %.2f GiB, %d cells, ready in %.1f s\n", __func__,
++            i.split - 1, i.bytes_first / 1073741824.0, i.split, i.layers - 1, i.bytes_second / 1073741824.0, i.ctx, i.load_seconds);
++    }
++    ~engine() override {
++        lib.destroy(core);
++    }
++
++    bool told(int rc, const char * what) {
++        if (rc) {
++            LLAMA_LOG_ERROR("Forge: %s: %s\n", what, why);
++        }
++        return !rc;
++    }
++
++    int decode(const llama_batch & b, bool all_hidden) override {
++        const int n = b.n_tokens;
++        rows = outs = 0;
++        has_seen = false;
++        if (n <= 0 || !b.token == !b.embd) {
++            LLAMA_LOG_ERROR("%s: a batch holds either tokens or embeddings\n", __func__);
++            return -1;
++        }
++        for (int i = 0; i < n; ++i) {
++            if (b.seq_id && b.n_seq_id && (b.n_seq_id[i] != 1 || b.seq_id[i][0] != 0)) {
++                LLAMA_LOG_ERROR("%s: Forge holds one sequence, number 0\n", __func__);
++                return -1;
++            }
++        }
++        pos.resize((size_t) n * 3);
++        for (int a = 0; a < 3; ++a) {
++            for (int i = 0; i < n; ++i) {
++                pos[(size_t) a * n + i] = !b.pos ? tail + 1 + i : b.token ? b.pos[i] : b.pos[(size_t) a * n + i];
++            }
++        }
++        want.assign(n, 0);
++        row_of.assign(n, -1);
++        for (int i = 0; i < n; ++i) {
++            if (b.logits ? b.logits[i] != 0 : i == n - 1) {
++                want[i] = 1;
++                row_of[i] = outs++;
++            }
++        }
++        out.resize(std::max(out.size(), (size_t) outs * vocab));
++        if (all_hidden) {
++            seen.resize(std::max(seen.size(), (size_t) n * width));
++        }
++        const ForgeMo55Batch q = { n, b.token, b.embd, pos.data(), want.data(), out.data(), all_hidden ? seen.data() : nullptr };
++        ++moves;
++        const int rc = lib.decode(core, &q, why, sizeof why);
++        if (rc == FORGE_MO55_FULL) {
++            return 1;
++        }
++        if (!told(rc, "decode")) {
++            return rc == FORGE_MO55_BAD ? -1 : -3;
++        }
++        rows = n;
++        has_seen = all_hidden;
++        tail = pos[n - 1];
++        return 0;
++    }
++
++    float * logits() override {
++        return outs ? out.data() : nullptr;
++    }
++    float * logits_ith(int32_t i) override {
++        const int row = i < 0 ? outs + i : i < rows ? row_of[i] : -1;
++        if (row < 0 || row >= outs || !rows) {
++            LLAMA_LOG_ERROR("%s: no logits were asked for row %d\n", __func__, i);
++            return nullptr;
++        }
++        return out.data() + (size_t) row * vocab;
++    }
++    float * hidden() override {
++        return has_seen ? seen.data() : nullptr;
++    }
++    float * hidden_ith(int32_t i) override {
++        const int row = i < 0 ? rows + i : i;
++        if (!has_seen || row < 0 || row >= rows) {
++            LLAMA_LOG_ERROR("%s: no hidden state is held for row %d\n", __func__, i);
++            return nullptr;
++        }
++        return seen.data() + (size_t) row * width;
++    }
++
++    size_t state_size(llama_state_seq_flags) const override {
++        return tail < 0 ? 0 : sizeof(ticket);
++    }
++    size_t state_get(uint8_t * to, size_t size, llama_state_seq_flags flags) override {
++        if (tail < 0 || size < sizeof(ticket)) {
++            return 0;
++        }
++        ticket t = { { 'F', 'O', 'R', 'G', 'E', 'S', 'T', '1' }, -1, tail, moves };
++        if (flags & LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY) {
++            t.serial = ++saves;
++            t.slot   = (int32_t) (saves % SNAPSHOTS);
++            slots[t.slot] = 0;
++            if (!told(lib.state_save(core, t.slot, why, sizeof why), "state save")) {
++                return 0;
++            }
++            slots[t.slot] = t.serial;
++        }
++        std::memcpy(to, &t, sizeof t);
++        return sizeof t;
++    }
++    size_t state_set(const uint8_t * from, size_t size, llama_state_seq_flags flags) override {
++        ticket t;
++        if (size < sizeof t) {
++            return 0;
++        }
++        std::memcpy(&t, from, sizeof t);
++        if (std::memcmp(t.magic, "FORGEST1", 8)) {
++            return 0;
++        }
++        const bool partial = flags & LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY;
++        if (partial != (t.slot >= 0)) {
++            return 0;
++        }
++        if (!partial) {
++            return t.serial == moves ? sizeof t : 0;
++        }
++        if (t.slot >= SNAPSHOTS || slots[t.slot] != t.serial) {
++            LLAMA_LOG_WARN("%s: this snapshot was overwritten by later ones\n", __func__);
++            return 0;
++        }
++        if (!told(lib.state_load(core, t.slot, why, sizeof why), "state load")) {
++            return 0;
++        }
++        ++moves;
++        tail = t.tail;
++        return sizeof t;
++    }
++
++    void clear(bool) override {
++        ++moves;
++        tail = -1;
++        std::fill(std::begin(slots), std::end(slots), 0);
++        told(lib.clear(core, why, sizeof why), "clear");
++    }
++    bool seq_rm(llama_seq_id seq, llama_pos p0, llama_pos p1) override {
++        if (seq > 0) {
++            return true;
++        }
++        p0 = std::max(p0, 0);
++        const llama_pos end = p1 < 0 ? std::numeric_limits<llama_pos>::max() : p1;
++        if (p0 >= end) {
++            return true;
++        }
++        if (p0 == 0 && end > tail) {
++            clear(true);
++            return true;
++        }
++        if (p0 <= tail && end > tail) {
++            return false;
++        }
++        ++moves;
++        return told(lib.kv_remove(core, p0, p1 < 0 ? -1 : p1, why, sizeof why), "remove");
++    }
++    void seq_add(llama_seq_id seq, llama_pos p0, llama_pos p1, llama_pos by) override {
++        if (seq > 0 || !by) {
++            return;
++        }
++        p0 = std::max(p0, 0);
++        const llama_pos end = p1 < 0 ? std::numeric_limits<llama_pos>::max() : p1;
++        if (p0 >= end) {
++            return;
++        }
++        ++moves;
++        if (told(lib.kv_shift(core, p0, p1 < 0 ? -1 : p1, by, why, sizeof why), "shift") && p0 <= tail && tail < end) {
++            tail += by;
++        }
++    }
++    void seq_cp(llama_seq_id from, llama_seq_id to, llama_pos, llama_pos) override {
++        if (from != to) {
++            throw std::runtime_error("Forge holds one sequence: use the O5 window modes capacity, off or basic");
++        }
++    }
++    void seq_keep(llama_seq_id seq) override {
++        if (seq != 0) {
++            clear(true);
++        }
++    }
++    void seq_div(llama_seq_id, llama_pos, llama_pos, int d) override {
++        if (d != 1) {
++            throw std::runtime_error("Forge does not divide positions");
++        }
++    }
++    llama_pos seq_pos_min(llama_seq_id seq) const override {
++        int32_t low = -1, high = -1, live = 0;
++        lib.kv_range(core, &low, &high, &live);
++        return seq > 0 || tail < 0 ? -1 : std::max(low, tail);
++    }
++    llama_pos seq_pos_max(llama_seq_id seq) const override {
++        int32_t low = -1, high = -1, live = 0;
++        lib.kv_range(core, &low, &high, &live);
++        return seq > 0 || tail < 0 ? -1 : std::min(high, tail);
++    }
++    void seq_recr_tail_set_pos(llama_seq_id seq, llama_pos p) override {
++        if (seq == 0 && tail >= 0) {
++            tail = p;
++        }
++    }
++
++    bool get_can_shift() const override {
++        return true;
++    }
++    bool get_mrope_shift() const override {
++        return true;
++    }
++    std::map<ggml_backend_buffer_type_t, size_t> memory_breakdown() const override {
++        return {};
++    }
++    llama_memory_context_ptr init_batch(llama_batch_allocr &, uint32_t, bool) override {
++        throw std::runtime_error("Forge plans its own batches");
++    }
++    llama_memory_context_ptr init_full() override {
++        throw std::runtime_error("Forge plans its own batches");
++    }
++    llama_memory_context_ptr init_update(llama_context *, bool) override {
++        throw std::runtime_error("Forge plans its own updates");
++    }
++    void state_write(llama_io_write_i &, llama_seq_id, llama_state_seq_flags) const override {
++        throw std::runtime_error("Forge does not write its state to a file");
++    }
++    void state_read(llama_io_read_i &, llama_seq_id, llama_state_seq_flags) override {
++        throw std::runtime_error("Forge does not read its state from a file");
++    }
++};
++
++}
++
++bool llama_forge::wants(const llama_model & model, const llama_context_params & params) {
++    const char * dll = std::getenv("LLAMA_FORGE_DLL");
++    return dll && *dll && model.arch == LLM_ARCH_QWEN35MOE && params.ctx_type == LLAMA_CONTEXT_TYPE_DEFAULT && !model.hparams.vocab_only && !model.hparams.no_alloc;
++}
++
++std::unique_ptr<llama_forge> llama_forge::make(const llama_model & model, uint32_t n_ctx) {
++    const char * pack = std::getenv("LLAMA_FORGE_PACK");
++    if (!pack || !*pack) {
++        throw std::runtime_error("LLAMA_FORGE_PACK must name the packed model");
++    }
++    return std::make_unique<engine>(std::getenv("LLAMA_FORGE_DLL"), pack, (int) n_ctx, (int) model.vocab.n_tokens(), (int) model.hparams.n_embd);
++}
+--- /dev/null
++++ b/src/forge_minicpmo55_abi.h
+@@ -0,0 +1,77 @@
++#pragma once
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++#if defined(_WIN32) && !defined(__HIP_DEVICE_COMPILE__)
++#ifdef FORGE_HIP_BUILD_DLL
++#define FORGE_MO55_API __declspec(dllexport)
++#else
++#define FORGE_MO55_API __declspec(dllimport)
++#endif
++#else
++#define FORGE_MO55_API
++#endif
++
++enum { FORGE_MO55_ABI = 1, FORGE_MO55_OK = 0, FORGE_MO55_FULL = 1, FORGE_MO55_BAD = 2, FORGE_MO55_DEVICE = 3 };
++
++struct ForgeMo55Config {
++    const char* pack;
++    int32_t ctx;
++    int32_t bus_first;
++    int32_t bus_second;
++    int32_t split;
++    int32_t snapshots;
++};
++
++struct ForgeMo55Info {
++    int32_t abi;
++    int32_t width;
++    int32_t vocab;
++    int32_t layers;
++    int32_t split;
++    int32_t ctx;
++    int32_t snapshots;
++    int32_t spare;
++    uint64_t bytes_first;
++    uint64_t bytes_second;
++    double load_seconds;
++};
++
++struct ForgeMo55Batch {
++    int32_t count;
++    const int32_t* tokens;
++    const float* embeddings;
++    const int32_t* positions;
++    const int8_t* want_logits;
++    float* logits;
++    float* hidden;
++};
++
++struct ForgeMo55Stats {
++    int64_t passes;
++    int64_t rows;
++    int64_t launches;
++    double last_ms;
++    double total_ms;
++};
++
++FORGE_MO55_API int forge_mo55_create(const struct ForgeMo55Config* config, void** engine, char* why, int why_cap);
++FORGE_MO55_API void forge_mo55_destroy(void* engine);
++FORGE_MO55_API int forge_mo55_info(void* engine, struct ForgeMo55Info* info);
++FORGE_MO55_API int forge_mo55_stats(void* engine, struct ForgeMo55Stats* stats);
++
++FORGE_MO55_API int forge_mo55_decode(void* engine, const struct ForgeMo55Batch* batch, char* why, int why_cap);
++
++FORGE_MO55_API int forge_mo55_clear(void* engine, char* why, int why_cap);
++FORGE_MO55_API int forge_mo55_kv_remove(void* engine, int32_t from, int32_t to, char* why, int why_cap);
++FORGE_MO55_API int forge_mo55_kv_shift(void* engine, int32_t from, int32_t to, int32_t by, char* why, int why_cap);
++FORGE_MO55_API int forge_mo55_kv_range(void* engine, int32_t* low, int32_t* high, int32_t* live);
++FORGE_MO55_API int forge_mo55_state_save(void* engine, int32_t slot, char* why, int why_cap);
++FORGE_MO55_API int forge_mo55_state_load(void* engine, int32_t slot, char* why, int why_cap);
++
++#ifdef __cplusplus
++}
++#endif

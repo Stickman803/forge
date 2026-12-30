@@ -14,6 +14,8 @@ if errorlevel 1 exit /b %ERRORLEVEL%
 if errorlevel 1 exit /b %ERRORLEVEL%
 "%CXX%" %FLAGS% "%ROOT%test_chat_shelf.cpp" -o "%OUT%\test_chat_shelf.exe"
 if errorlevel 1 exit /b %ERRORLEVEL%
+"%CXX%" %FLAGS% "%ROOT%forge_door.cpp" -o "%OUT%\forge_door.exe"
+if errorlevel 1 exit /b %ERRORLEVEL%
 "%CXX%" %FLAGS% -shared -DFORGE_HIP_BUILD_DLL=1 "%ROOT%mock_recurrent.cpp" -o "%OUT%\mock_recurrent.dll"
 if errorlevel 1 exit /b %ERRORLEVEL%
 echo BUILD_EXIT=0

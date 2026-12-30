@@ -37,6 +37,9 @@ struct Server : door::Quiet {
     static inline Server* running = nullptr;
     static inline float shared_taps[4]{};
     Side hub, twin, small;
+#ifdef FORGE_SPLIT_READS
+    reading::MarkPaper marks;
+#endif
     Side* sides[2] = {&hub, &twin};
     std::vector<Side*> every{&hub, &twin};
     tp::PeerChannel link;
@@ -79,6 +82,9 @@ struct Server : door::Quiet {
         twin.own = 1;
         hub.mem.card = cards[0];
         twin.mem.card = cards[1];
+#ifdef FORGE_SPLIT_READS
+        marks.prepare(cards[0], cards[0], (size_t) (layers - layers / 4) * ring * reading::SLOT_WORDS * 4);
+#endif
         std::future<void> words = std::async(std::launch::async, [&] { embed.load(c.model_dir); });
         if (F3) {
             small.own = 2;
@@ -131,6 +137,9 @@ struct Server : door::Quiet {
             if (!link.keep(s->mem.card.dev, s->ledger)) quit("the link between the cards cannot keep another ledger");
         ahead.furnish(every);
         words.get();
+#ifdef FORGE_SPLIT_READS
+        marks.ready();
+#endif
         load_seconds = seconds() - from;
         std::fprintf(stderr, "forge split loaded %d layers in %.2f s (%s, %.0f MiB of keys and values a card)\n", layers, load_seconds, link.direct() ? "card to card" : "through host memory", (double) kv_bytes() / (1 << 20));
         std::fflush(stderr);
@@ -160,9 +169,10 @@ struct Server : door::Quiet {
                 ok(hipMemcpyAsync(s->layer[4 * g + 3].pages + (size_t) whose * (pool / PAGE), last.data(), pages * 4u, hipMemcpyHostToDevice, s->run.stream));
             }
     }
-    Ask asking(int filled, int want, int filled_two) const {
+    Ask asking(int filled, int want, int filled_two, int rows) const {
         const int ring_at = ring / PAGE, book_at = pool / PAGE;
         Ask a{filled, window, want, chat * ring_at, chat * book_at};
+        a.active_rows = rows;
         if (other >= 0) {
             a.filled_two = filled_two;
             a.ring_at_two = other * ring_at;
@@ -184,7 +194,7 @@ struct Server : door::Quiet {
             s->run.status = hipSuccess;
             s->go(1, 32, gate, flag, next.key);
         }
-        Pass{{&hub, &twin}, layers, epoch, false, F3 ? &small : nullptr}.queue(asking(filled, want, filled_two), ask, embeddings, false);
+        Pass{{&hub, &twin}, layers, epoch, false, F3 ? &small : nullptr}.queue(asking(filled, want, filled_two, rows), ask, embeddings, false);
         for (Side* s : every) {
             ok(s->run.status);
             s->mem.here();
@@ -230,18 +240,13 @@ struct Server : door::Quiet {
         _mm_sfence();
         const double from = seconds();
         if (looking) foresee();
-        until_done(every, next.epoch);
+        until_done(every, next.epoch, next.epoch);
         spell = seconds() - from;
         stats.gpu_wait_ms += 1e3 * (seconds() - from);
     }
     void fly(bool looking = false) {
         land(looking);
-        for (Side* s : every) {
-            const volatile u32* const note = s->told;
-            const std::string who = s->own == 2 ? "third card" : s->own ? "twin" : "hub";
-            if (note[0] == next.epoch) throw std::runtime_error("hand-off lost on the " + who + ": reason " + std::to_string(note[1]) + ", layer " + std::to_string(note[2] - next.epoch) + ", site " + std::to_string(note[3]));
-            if (note[4 + LATE]) throw std::runtime_error("a product on the " + who + " waited in vain for its other half");
-        }
+        all_went_on(every, next.epoch, next.epoch, "hand-off lost");
         ++stats.forwards;
     }
     void collect(ForgeHipTopKRow* out) {
@@ -439,6 +444,12 @@ struct Server : door::Quiet {
 struct Drafting : door::Quiet {
     const double from = seconds();
     Server& server;
+#ifdef FORGE_SPLIT_READS
+    struct DraftPaper : reading::MarkPaper {
+        explicit DraftPaper(Server& s) { prepare(s.hub.mem.card, s.twin.mem.card, 2 * reading::FOLD); }
+    } marks{server};
+    std::vector<reading::Folded> folded;
+#endif
     draft::Drafter drafter;
     ForgeDrafterStats& stats = drafter.stats;
     double load_seconds;
@@ -450,6 +461,9 @@ struct Drafting : door::Quiet {
     explicit Drafting(const ForgeHipDrafterConfig& c)
         : server(host()),
           drafter(server.hub, server.twin, F3 ? &server.small : nullptr, {c.drafter_dir, c.model_dir, c.vocab_order_file, c.mask_id > 0 ? c.mask_id : exec::kDrafterMaskId}, [this](int t, float* to) { server.embed_raw(t, to); }, [this](u32 n) { return server.link.reserve(n); }) {
+#ifdef FORGE_SPLIT_READS
+        marks.ready();
+#endif
         drafter.ahead = &server.ahead;
         server.foreseer = [this] { drafter.foresee(server.pushed); };
         server.tap_put = [this](int at, int n) { drafter.put_rows(at, n, drafter.straight, false); };

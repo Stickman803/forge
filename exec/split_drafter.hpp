@@ -658,17 +658,13 @@ struct Drafter {
 #ifndef FORGE_LANES
         const bool flown = ahead && ahead->stage == Ahead::FLYING;
         if (flown) ahead->swap();
-        until_done(all, epoch);
+        until_done(all, oldest, epoch);
         if (flown) {
             ahead->swap();
             ahead->stage = Ahead::IDLE;
         }
 #endif
-        for (const Side* s : all) {
-            const volatile u32* const note = s->told;
-            if (note[0] && note[0] >= oldest && note[0] <= epoch) throw std::runtime_error("the drafter lost a hand-off on card " + std::to_string(s->own) + ": reason " + std::to_string(note[1]) + ", step " + std::to_string(note[2] - epoch) + ", site " + std::to_string(note[3]));
-            if (note[4 + LATE]) throw std::runtime_error("a product of the drafter waited in vain for its other half");
-        }
+        all_went_on(all, oldest, epoch, "the drafter lost a hand-off");
         oldest = 0;
         const double done = clock();
         stats.draft_wait_ms += 1e3 * (done - from);

@@ -89,6 +89,10 @@ struct PictureRef {
 class PictureShelf {
   public:
     static constexpr size_t kKnown = 512, kWarm = 3, kWarmBytes = size_t(256) << 20;
+    static constexpr size_t kWarmWhole = 24, kWarmWholeBytes = size_t(512) << 20;
+
+    PictureShelf() = default;
+    explicit PictureShelf(bool whole_chats) : most_(whole_chats ? kWarmWhole : kWarm), most_bytes_(whole_chats ? kWarmWholeBytes : kWarmBytes) {}
 
     PictureRef meet(const std::string& path, int count, int width) {
         PictureRef ref;
@@ -121,15 +125,17 @@ class PictureShelf {
         return ref;
     }
 
-    std::shared_ptr<const Picture> rows(const PictureRef& ref, int width) {
+    std::shared_ptr<const Picture> kept(const PictureRef& ref) {
         if (ref.held) return ref.held;
-        {
-            std::lock_guard<std::mutex> lk(mu_);
-            if (const auto at = std::find_if(warm_.begin(), warm_.end(), [&](const Warm& w) { return w.first == ref.mark; }); at != warm_.end()) {
-                std::rotate(at, at + 1, warm_.end());
-                return warm_.back().second;
-            }
-        }
+        std::lock_guard<std::mutex> lk(mu_);
+        const auto at = std::find_if(warm_.begin(), warm_.end(), [&](const Warm& w) { return w.first == ref.mark; });
+        if (at == warm_.end()) return nullptr;
+        std::rotate(at, at + 1, warm_.end());
+        return warm_.back().second;
+    }
+
+    std::shared_ptr<const Picture> rows(const PictureRef& ref, int width) {
+        if (auto had = kept(ref)) return had;
         const auto stamp = stamp_of(ref.path);
         if (!stamp) return nullptr;
         auto rows = load(ref.path, ref.count, width);
@@ -155,12 +161,13 @@ class PictureShelf {
         warm_.emplace_back(mark, rows);
         size_t bytes = 0;
         for (const Warm& w : warm_) bytes += w.second->rows.size() * sizeof(float);
-        while (warm_.size() > kWarm || (bytes > kWarmBytes && !warm_.empty())) {
+        while (warm_.size() > most_ || (bytes > most_bytes_ && !warm_.empty())) {
             bytes -= warm_.front().second->rows.size() * sizeof(float);
             warm_.erase(warm_.begin());
         }
     }
 
+    size_t most_ = kWarm, most_bytes_ = kWarmBytes;
     std::mutex mu_;
     std::unordered_map<std::string, Known> known_;
     std::vector<Warm> warm_;

@@ -188,7 +188,7 @@ struct Engine {
         }
         const double from = seconds();
         *flag = key;
-        until_done(all, epoch);
+        until_done(all, epoch, epoch);
         const double spent = seconds() - from;
         bool lost = false;
         for (Side* s : all) {

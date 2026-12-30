@@ -1,6 +1,40 @@
 #define FORGE_SPLIT_READS
-#include "hip_split_backend.cu"
+#include "split_drafter.hpp"
 #include "split_reader.cuh"
+
+namespace forge::split::reading {
+constexpr int kMarksAChat = 4;
+constexpr size_t FOLD = (size_t) draft::LAYERS_D * draft::KV * draft::HOLD * 4;
+struct Folded {
+    uint8_t* at[2] = {};
+    exec::WindowTracker window{draft::WIN};
+};
+struct MarkPaper {
+    Memory paper[2];
+    uint8_t* spare[2][kMarksAChat] = {};
+    int left[2] = {};
+    std::future<void> filling;
+    void prepare(bus::Card one, bus::Card two, size_t bytes) {
+        paper[0].card = one;
+        paper[1].card = two;
+        filling = std::async(std::launch::async, [this, bytes] {
+            for (int i = 0; i < 2; ++i)
+                for (auto& slot : spare[i]) {
+                    slot = paper[i].shared<uint8_t>(bytes);
+                    ++left[i];
+                }
+        });
+    }
+    void ready() {
+        if (filling.valid()) filling.get();
+    }
+    uint8_t* take(int i, size_t bytes) {
+        return left[i] ? spare[i][--left[i]] : paper[i].shared<uint8_t>(bytes);
+    }
+};
+}
+
+#include "hip_split_backend.cu"
 #include "split_scan.cuh"
 #include "stage_line.hpp"
 #include <array>
@@ -969,7 +1003,6 @@ struct Sheet {
 struct Reading : Server {
     std::vector<Place> places;
     std::unique_ptr<Reader> reader;
-    Memory paper;
     std::vector<std::array<uint8_t*, 2>> kept;
     explicit Reading(const ForgeHipConfig& c) : Server(c), places(1) {
         for (Side* c_ : sides) {
@@ -1038,11 +1071,10 @@ struct Reading : Server {
         if (next.up) throw std::logic_error("a pass is still queued");
         if (place < 0) throw std::invalid_argument("no such place for a mark");
         ahead.stand_down();
-        paper.card = hub.mem.card;
         if ((int) kept.size() <= place) kept.resize(place + 1);
         for (Side* c : sides) {
             uint8_t*& to = kept[place][c->own];
-            if (!to) to = paper.shared<uint8_t>(shelf_bytes());
+            if (!to) to = marks.take(c->own, shelf_bytes());
             c->mem.here();
             ok(hipStreamSynchronize(c->run.stream));
             fold(*c, to, true);
@@ -1065,12 +1097,11 @@ struct Reading : Server {
         ahead.stand_down();
         const int pages = (count + PAGE - 1) / PAGE;
         if (place < 0 || count < 1 || count > pool || tables_n != globals) throw std::invalid_argument("that opening does not fit");
-        paper.card = hub.mem.card;
         if ((int) kept.size() <= place) kept.resize(place + 1);
         for (Side* c : sides) {
             uint8_t*& at = kept[place][c->own];
             if (!at && out) throw std::out_of_range("nothing is marked there");
-            if (!at) at = paper.shared<uint8_t>(shelf_bytes());
+            if (!at) at = marks.take(c->own, shelf_bytes());
             c->mem.here();
             ok(hipStreamSynchronize(c->run.stream));
         }
@@ -1233,21 +1264,17 @@ void take_stools(Drafting& d, int one, int two) {
         k->values_two = b.values[own];
     }
 }
-struct Folded {
-    uint8_t* at[2] = {};
-    forge::exec::WindowTracker window{forge::split::draft::WIN};
-};
-std::vector<Folded> folded;
-constexpr size_t FOLD = (size_t) forge::split::draft::LAYERS_D * forge::split::draft::KV * forge::split::draft::HOLD * 4;
+using forge::split::reading::FOLD;
 void fold(Drafting& d, int place, bool out) {
+    auto& folded = d.folded;
     using namespace forge::split;
     if (place < 0 || (!out && (place >= (int) folded.size() || !folded[place].at[0]))) throw std::out_of_range("nothing is marked there");
     if ((int) folded.size() <= place) folded.resize(place + 1);
-    Folded& f = folded[place];
+    auto& f = folded[place];
     d.server.ahead.stand_down();
     for (auto* k : d.drafter.pair) {
         uint8_t*& at = f.at[k->side->own];
-        if (!at) at = k->mem.shared<uint8_t>(2 * FOLD);
+        if (!at) at = d.marks.take(k->side->own, 2 * FOLD);
         const hipStream_t st = k->side->run.stream;
         k->mem.here();
         if (!out) ok(hipStreamSynchronize(st));
@@ -1278,14 +1305,15 @@ void put_two(Drafting& d, int pos0, int count, int other_pos0, int other_count) 
     d.drafter.put_rows(pos0, count + other_count, d.server.pushed, false, count, other_pos0);
 }
 void draft_shelve(Drafting& d, bool out, int place, const char* path) {
+    auto& folded = d.folded;
     if (place < 0 || (out && (place >= (int) folded.size() || !folded[place].at[0]))) throw std::out_of_range("nothing is marked there");
     if ((int) folded.size() <= place) folded.resize(place + 1);
-    Folded& f = folded[place];
+    auto& f = folded[place];
     d.server.ahead.stand_down();
     forge::split::reading::Sheet sheet(std::string(path) + ".draft", out);
     for (auto* k : d.drafter.pair) {
         uint8_t*& at = f.at[k->side->own];
-        if (!at) at = k->mem.shared<uint8_t>(2 * FOLD);
+        if (!at) at = d.marks.take(k->side->own, 2 * FOLD);
         k->mem.here();
         forge::split::ok(hipStreamSynchronize(k->side->run.stream));
         sheet.move(at, 2 * FOLD);

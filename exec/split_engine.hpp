@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <immintrin.h>
 #include <functional>
@@ -479,6 +480,31 @@ void take_rows(Side& s, int count, float* to) {
         for (size_t r = 0; r < rows; r += run) std::memcpy(to + (size_t) b * V_ALL + token_of(s.own, (int) r), part.data() + b * rows + r, run * 4);
 }
 
+inline bool stopped(const volatile u32* note, u32 first, u32 epoch) { return note[0] - first <= epoch - first; }
+inline std::string stops(const std::vector<Side*>& all, u32 first, u32 epoch) {
+    static constexpr const char* WHO[3] = {"hub", "twin", "third card"};
+    std::string said;
+    for (const Side* s : all) {
+        const volatile u32* const note = s->told;
+        said += (said.empty() ? "" : "; ") + std::string(WHO[s->own]);
+        if (note[16] != epoch) {
+            said += " did not end";
+            continue;
+        }
+        if (stopped(note, first, epoch)) said += " reason " + std::to_string(note[1]) + ", layer " + std::to_string((int) (note[2] - epoch)) + ", site " + std::to_string(note[3]);
+        else said += " no stop";
+        if (note[4 + LATE]) said += ", a product waited in vain for its other half";
+    }
+    return said;
+}
+inline void all_went_on(const std::vector<Side*>& all, u32 first, u32 epoch, const char* what) {
+    if (std::none_of(all.begin(), all.end(), [&](const Side* s) { return stopped(s->told, first, epoch) || s->told[4 + LATE]; })) return;
+    const std::string said = what + (": " + stops(all, first, epoch));
+    std::fprintf(stderr, "forge %s\n", said.c_str());
+    std::fflush(stderr);
+    throw std::runtime_error(said);
+}
+
 #ifndef FORGE_LANES
 hipStream_t stream_on(const Memory& m) {
     hipStream_t s = nullptr;
@@ -486,7 +512,7 @@ hipStream_t stream_on(const Memory& m) {
     ok(hipStreamCreate(&s));
     return s;
 }
-void until_done(const std::vector<Side*>& all, u32 epoch) {
+void until_done(const std::vector<Side*>& all, u32 first, u32 epoch) {
     const auto from = std::chrono::steady_clock::now();
     for (Side* s : all) {
         s->mem.here();
@@ -495,7 +521,7 @@ void until_done(const std::vector<Side*>& all, u32 epoch) {
                 const hipError_t e = hipStreamQuery(s->run.stream);
                 if (e == hipSuccess) break;
                 if (e != hipErrorNotReady) ok(e);
-                if (std::chrono::steady_clock::now() - from > std::chrono::seconds(20)) quit("a pass did not end in 20 s", 3);
+                if (std::chrono::steady_clock::now() - from > std::chrono::seconds(20)) quit(("a pass did not end in 20 s: " + stops(all, first, epoch)).c_str(), 3);
             }
             _mm_pause();
         }
@@ -547,7 +573,7 @@ struct Ahead {
 #endif
 
 struct Ask {
-    int filled, reach, want, ring_at = 0, book_at = 0, filled_two = 0, ring_at_two = 0, book_at_two = 0, cut = 0;
+    int filled, reach, want, ring_at = 0, book_at = 0, filled_two = 0, ring_at_two = 0, book_at_two = 0, cut = 0, active_rows = B;
 };
 struct Runs {
     int entries, span, runs;
@@ -642,13 +668,16 @@ struct Pass {
         const bool local = l % 4 != 3;
         const int reach = local ? a.reach : EVERY;
         const Runs one(a.filled, reach), two(a.filled_two, reach);
-        const bool both = a.cut > 0;
+        const bool both = a.cut > 0, global = !both && !local;
+        const int active = global ? a.active_rows : B, pairs = (active + 1) / 2;
         const int entries = one.entries + (both ? two.entries : 0), span = one.span, runs = both ? std::max(one.runs, two.runs) : one.runs;
         s.go_here(HEAD_GROUPS + (entries + 255) / 256, 256, local ? (both ? heads<true, PARTS_A, true> : heads<true, PARTS_A, false>) : both ? heads<false, PARTS_A, true> : heads<false, PARTS_A, false>, s.raw, s.inc, s.q, s.q_scale, w.keys, w.values, w.meta, s.refs, s.ref_list, s.lowest, s.ask, w.pages, a.filled, reach, w.fresh_page, s.ring / PAGE, a.ring_at, a.book_at, a.filled_two, a.ring_at_two, a.book_at_two, a.cut, span, two.span);
         s.mark_here("heads");
-        s.go_here(Whole::jobs(B, runs), Whole::WV * 32, both ? k_attn<Shared, B, false> : k_attn<Whole, B, false>, w.keys, w.values, s.q, w.meta, s.q_scale, s.refs, nullptr, s.ref_list, s.ask + AT_KIN, s.lowest, s.highest, s.part, s.totals, span, 2, 0.f);
+        if (pairs < B / 2)
+            s.go_here(pairs * runs, Whole::WV * 32, k_attn_pairs<Whole, B>, w.keys, w.values, s.q, w.meta, s.q_scale, s.refs, s.ref_list, s.ask + AT_KIN, s.lowest, s.highest, s.part, s.totals, span, pairs);
+        else s.go_here(Whole::jobs(B, runs), Whole::WV * 32, both ? k_attn<Shared, B, false> : k_attn<Whole, B, false>, w.keys, w.values, s.q, w.meta, s.q_scale, s.refs, nullptr, s.ref_list, s.ask + AT_KIN, s.lowest, s.highest, s.part, s.totals, span, 2, 0.f);
         s.mark_here(local ? "local" : "global");
-        s.go_here(B, 512, gather<PARTS_A>, s.part, s.totals, s.raw, s.xo + s.own * Half<2 * HALF_A>::WORDS, runs);
+        s.go_here(B, 512, gather<PARTS_A>, s.part, s.totals, s.raw, s.xo + s.own * Half<2 * HALF_A>::WORDS, runs, active, global);
         s.mark_here("finish");
     }
     void tap_here(Side& s, int l) {
